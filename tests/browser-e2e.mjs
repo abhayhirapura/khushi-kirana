@@ -278,7 +278,8 @@ async function run() {
     // Test POS tab
     await adminPage.getByRole('button', { name: /बिल बनाएं \(POS\)/i }).click();
     await adminPage.waitForSelector('text=Counter POS Bill');
-    await adminPage.locator('button:has-text("+ 250 g")').first().click();
+    await adminPage.locator('input[placeholder*="Scan Barcode"]').fill('Kali Much');
+    await adminPage.locator('button:has-text("+ 250 g"), button:has-text("+ ")').first().click();
     await adminPage.getByRole('button', { name: 'Complete & Print Bill' }).click();
     await adminPage.waitForSelector('text=KHUSHI KIRANA RECEIPT', { timeout: 10000 });
     await adminPage.screenshot({ path: path.join(SCREENSHOT_DIR, 'admin-pos.png'), fullPage: false });
@@ -296,6 +297,43 @@ async function run() {
     await page.reload({ waitUntil: 'networkidle' });
     await page.waitForSelector('text=completed', { timeout: 10000 });
     results.assertions.push('Customer tracking reflects completed pickup status');
+
+    // ─── D. VERIFY +91 9329341756 CONTACT, STORE SETTINGS SYNC & CUSTOMER ADDRESS MANAGEMENT ─────────
+    const waHref = await page.locator('footer a[href*="wa.me/919329341756"]').first().getAttribute('href');
+    if (!waHref || !waHref.includes('919329341756')) {
+      throw new Error(`Expected WhatsApp 919329341756 link in footer, got: ${waHref}`);
+    }
+    const telHref = await page.locator('footer a[href="tel:+919329341756"]').first().getAttribute('href');
+    if (!telHref) throw new Error('Expected tel:+919329341756 link in footer');
+    results.assertions.push('Customer footer renders +91 9329341756 Call & WhatsApp links');
+
+    // Admin updates Store Settings -> Customer page syncs without reload/rebuild
+    await adminPage.getByRole('button', { name: /दुकान सेटिंग्स|Store Settings/i }).first().click();
+    await adminPage.waitForSelector('text=Store Settings & Contact Details', { timeout: 10000 });
+    await adminPage.locator('input[placeholder="Enter real shop address"]').fill('Kisan Bazaar Chowk');
+    await adminPage.locator('input[placeholder="Village / Town"]').fill('Berasia');
+    await adminPage.locator('input[placeholder="District"]').fill('Bhopal');
+    await adminPage.locator('input[placeholder="State"]').fill('Madhya Pradesh');
+    await adminPage.locator('input[placeholder="6-digit PIN"]').fill('463106');
+    await adminPage.getByRole('button', { name: 'Save Store Settings' }).click();
+    await adminPage.waitForSelector('text=Store settings saved and synced live', { timeout: 10000 });
+
+    await page.reload({ waitUntil: 'networkidle' });
+    await page.waitForSelector('footer >> text=Kisan Bazaar Chowk', { timeout: 10000 });
+    results.assertions.push('Admin Store Settings saved & synced live to customer website');
+
+    // Customer adds a new village address in Profile -> Saved Addresses
+    await page.goto(`http://127.0.0.1:${FRONTEND_PORT}/profile?tab=addresses`, { waitUntil: 'networkidle' });
+    await page.locator('input[placeholder="पूरा नाम / Full Name"]').fill('Ramesh Patel');
+    await page.locator('input[placeholder="10-digit mobile number"]').fill('9826011223');
+    await page.locator('input[placeholder="गांव / कस्बा (Village or Town)"]').fill('Pipaliya');
+    await page.locator('input[placeholder="District"]').fill('Bhopal');
+    await page.locator('input[placeholder="State"]').fill('Madhya Pradesh');
+    await page.locator('input[placeholder="e.g. 462001"]').fill('463106');
+    await page.getByRole('button', { name: 'Save Address' }).click();
+    await page.waitForSelector('text=New address saved.', { timeout: 10000 });
+    await page.waitForSelector('text=Pipaliya', { timeout: 10000 });
+    results.assertions.push('Customer village address added and rendered in Profile');
 
     console.log(JSON.stringify(results, null, 2));
   } finally {

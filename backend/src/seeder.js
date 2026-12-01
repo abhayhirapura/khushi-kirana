@@ -23,7 +23,17 @@ async function importData() {
     const seededProducts = await Product.insertMany(productsData);
     const totalVariants = seededProducts.reduce((sum, p) => sum + (p.variants?.length || 1), 0);
 
-    await StoreSettings.getSingleton();
+    const store = await StoreSettings.getSingleton();
+    if (!store.phone || /9876543210|98765 43210/.test(store.phone)) {
+      store.phone = '+91 9329341756';
+    }
+    if (!store.whatsappNumber || /9876543210|98765 43210/.test(store.whatsappNumber)) {
+      store.whatsappNumber = '+91 9329341756';
+    }
+    if (!store.customerSupportPhone || /9876543210|98765 43210/.test(store.customerSupportPhone)) {
+      store.customerSupportPhone = '+91 9329341756';
+    }
+    await store.save();
 
     const defaultRules = [
       { name: 'Grocery & Staples Default 12% Markup', scope: 'category', category: 'Grocery & Staples', mode: 'markup_percent', value: 12, roundingRule: 'nearest_rupee', priority: 10 },
@@ -68,7 +78,7 @@ async function importData() {
         await User.create({
           name: 'Annu Rajawat (Owner)',
           email: process.env.DEMO_OWNER_EMAIL || 'owner@khushikirana.local',
-          phone: '9876543210',
+          phone: '9329341756',
           password: process.env.DEMO_OWNER_PASSWORD || 'KhushiOwner#2026!',
           role: 'owner',
           isPhoneVerified: true
@@ -87,14 +97,19 @@ async function importData() {
           khataCreditLimitPaise: toPaise(5000),
           addresses: [{
             label: 'Home',
+            recipientName: 'Ramesh Kumar',
+            phone: '9999988888',
             village: 'Heerapura',
             mohalla: 'Main Chowk',
             street: 'Near Hanuman Mandir',
             landmark: 'Ajmer Road',
+            postOffice: 'Heerapura',
+            tehsil: 'Jaipur',
             city: 'Jaipur',
             district: 'Jaipur',
             state: 'Rajasthan',
             zipCode: '302021',
+            locationSource: 'manual',
             isDefault: true
           }]
         });

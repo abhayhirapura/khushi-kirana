@@ -24,18 +24,24 @@ export const ROLE_PERMISSIONS = {
 
 const addressSchema = new mongoose.Schema({
   label: { type: String, enum: ['Home', 'Work', 'Shop', 'Other'], default: 'Home' },
-  recipientName: { type: String, trim: true },
-  phone: { type: String, trim: true },
+  recipientName: { type: String, trim: true, required: true },
+  phone: { type: String, trim: true, required: true },
+  alternatePhone: { type: String, trim: true, default: '' },
+  houseNumber: { type: String, trim: true, default: '' },
   village: { type: String, trim: true, default: '' },
   mohalla: { type: String, trim: true, default: '' },
-  street: { type: String, required: true, trim: true },
+  street: { type: String, trim: true, default: '' },
   landmark: { type: String, trim: true, default: '' },
-  city: { type: String, required: true, trim: true, default: 'Jaipur' },
-  district: { type: String, trim: true, default: 'Jaipur' },
-  state: { type: String, required: true, trim: true, default: 'Rajasthan' },
+  postOffice: { type: String, trim: true, default: '' },
+  tehsil: { type: String, trim: true, default: '' },
+  city: { type: String, trim: true, default: '' },
+  district: { type: String, trim: true, required: true },
+  state: { type: String, trim: true, required: true },
   zipCode: { type: String, required: true, trim: true },
   latitude: { type: Number },
   longitude: { type: Number },
+  locationSource: { type: String, enum: ['gps', 'manual'], default: 'manual' },
+  deliveryInstructions: { type: String, trim: true, default: '' },
   isDefault: { type: Boolean, default: false }
 });
 

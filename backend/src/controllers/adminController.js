@@ -85,7 +85,20 @@ export const getStoreSettings = async (_req, res) => {
 export const updateStoreSettings = async (req, res) => {
   const settings = await StoreSettings.getSingleton();
   const prev = settings.toObject();
-  const updatable = ['storeName', 'phone', 'whatsappNumber', 'email', 'gstin', 'address', 'openingHours', 'holidays', 'isTemporarilyPaused', 'pauseReason', 'pickupConfig', 'deliveryConfig', 'autoPilotConfig', 'loyaltyConfig', 'apkDownloadUrl'];
+  const updatable = ['storeName', 'ownerName', 'phone', 'whatsappNumber', 'customerSupportPhone', 'email', 'gstin', 'address', 'openingHours', 'holidays', 'isTemporarilyPaused', 'pauseReason', 'pickupConfig', 'deliveryConfig', 'autoPilotConfig', 'loyaltyConfig', 'apkDownloadUrl'];
+
+  for (const field of ['phone', 'whatsappNumber', 'customerSupportPhone']) {
+    if (req.body[field] !== undefined && String(req.body[field]).trim() !== '') {
+      const digits = String(req.body[field]).replace(/\D/g, '');
+      if (digits.length < 10) {
+        return res.status(400).json({ message: `Invalid phone number for ${field}` });
+      }
+    }
+  }
+  if (req.body.address?.googleMapsUrl && !/^https?:\/\//i.test(String(req.body.address.googleMapsUrl))) {
+    return res.status(400).json({ message: 'Google Maps URL must start with http:// or https://' });
+  }
+
   for (const key of updatable) {
     if (req.body[key] !== undefined) {
       if (typeof req.body[key] === 'object' && !Array.isArray(req.body[key]) && settings[key]) {
@@ -97,6 +110,12 @@ export const updateStoreSettings = async (req, res) => {
   }
   await settings.save();
   emitRealtimeEvent('storefront', 'store:config', {
+    phone: settings.phone,
+    whatsappNumber: settings.whatsappNumber,
+    customerSupportPhone: settings.customerSupportPhone,
+    address: settings.address,
+    openingHours: settings.openingHours,
+    pickupConfig: settings.pickupConfig,
     deliveryEnabled: Boolean(settings.deliveryConfig?.enabled && !settings.deliveryConfig?.paused),
     isTemporarilyPaused: Boolean(settings.isTemporarilyPaused)
   });

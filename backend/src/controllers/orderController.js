@@ -4,7 +4,9 @@ import path from 'path';
 import { fileURLToPath } from 'url';
 import {
   calculateLineTax,
-  isValidFulfillmentTransition
+  isValidFulfillmentTransition,
+  isStoreAddressConfigured,
+  buildStoreMapsUrl
 } from '@khushi/shared';
 import Order from '../models/Order.js';
 import Product from '../models/Product.js';
@@ -22,13 +24,18 @@ export const getPublicStoreConfig = async (_req, res) => {
   const settings = await StoreSettings.getSingleton();
   const __dir = path.dirname(fileURLToPath(import.meta.url));
   const customerApkExists = fs.existsSync(path.resolve(__dir, '../../../artifacts/apk/khushi-kirana-customer.apk'));
+  const address = settings.address?.toObject?.() ?? settings.address ?? {};
   res.json({
     storeName: settings.storeName,
+    ownerName: settings.ownerName || '',
     taglineHi: settings.taglineHi,
     taglineEn: settings.taglineEn,
-    phone: settings.phone,
-    whatsappNumber: settings.whatsappNumber,
-    address: settings.address,
+    phone: settings.phone || '+91 9329341756',
+    whatsappNumber: settings.whatsappNumber || '+91 9329341756',
+    customerSupportPhone: settings.customerSupportPhone || settings.phone || '+91 9329341756',
+    address,
+    addressConfigured: isStoreAddressConfigured(address),
+    mapsUrl: buildStoreMapsUrl(address),
     openingHours: settings.openingHours,
     isTemporarilyPaused: settings.isTemporarilyPaused,
     pauseReason: settings.pauseReason,
@@ -169,9 +176,16 @@ export const createOrder = async (req, res) => {
           message: 'Home delivery is currently disabled by the shopkeeper. Store pickup is available!'
         });
       }
-      const pincode = deliveryDetails?.address?.zipCode?.trim();
+      const addr = deliveryDetails?.address || {};
+      const pincode = String(addr.zipCode || '').trim();
+      const hasLocationText = Boolean(addr.village || addr.mohalla || addr.street);
+      if (!hasLocationText || !/^\d{6}$/.test(pincode)) {
+        return res.status(400).json({
+          message: 'Please provide a valid delivery address (Village/Mohalla/Street and 6-digit PIN code) for Home Delivery.'
+        });
+      }
       const allowedPins = settings.deliveryConfig.serviceablePincodes || [];
-      if (allowedPins.length > 0 && pincode && !allowedPins.includes(pincode)) {
+      if (allowedPins.length > 0 && !allowedPins.includes(pincode)) {
         return res.status(400).json({
           message: `Delivery is not available for pincode ${pincode}. You can place a Store Pickup order.`
         });

@@ -1,24 +1,90 @@
-import React, { useState } from 'react';
-import { View, Text, FlatList, TouchableOpacity, TextInput, StyleSheet, Alert } from 'react-native';
+import React, { useEffect, useState } from 'react';
+import { View, Text, FlatList, TouchableOpacity, TextInput, StyleSheet, Alert, ScrollView, Linking } from 'react-native';
+import {
+  BUSINESS_CONTACT,
+  buildTelUrl,
+  buildStoreMapsUrl,
+  formatStoreAddress,
+  isStoreAddressConfigured,
+  isValidIndianPhone
+} from '@khushi/shared';
 import MobileAPI from '../services/api';
 import { useMobileStore } from '../context/MobileStoreContext';
+import MobileAddressForm, { AddressDraft, EMPTY_MOBILE_ADDRESS } from '../components/MobileAddressForm';
 
 export default function CartCheckoutScreen() {
-  const { cart, updateQty, clearCart, user, storeConfig, strings } = useMobileStore();
+  const { cart, updateQty, clearCart, user, storeConfig, strings, refreshProfile } = useMobileStore();
   const [fulfillmentType, setFulfillmentType] = useState<'pickup' | 'delivery'>('pickup');
   const [paymentMethod, setPaymentMethod] = useState('pay_at_store');
   const [guestName, setGuestName] = useState('');
   const [guestPhone, setGuestPhone] = useState('');
+  const [selectedAddressId, setSelectedAddressId] = useState('');
+  const [addrDraft, setAddrDraft] = useState<AddressDraft>({ ...EMPTY_MOBILE_ADDRESS });
   const [placedOrder, setPlacedOrder] = useState<any>(null);
   const [submitting, setSubmitting] = useState(false);
 
   const deliveryEnabled = Boolean(storeConfig?.deliveryConfig?.enabled);
   const subtotalPaise = cart.reduce((s, c) => s + c.unitPricePaise * c.quantity, 0);
 
+  useEffect(() => {
+    if (user?.addresses?.length && !selectedAddressId) {
+      const def = user.addresses.find((a: any) => a.isDefault) || user.addresses[0];
+      setSelectedAddressId(def._id);
+    }
+    if (user) {
+      setAddrDraft((prev) => ({
+        ...prev,
+        recipientName: prev.recipientName || user.name || '',
+        phone: prev.phone || user.phone || ''
+      }));
+    }
+  }, [user]);
+
   const placeOrder = async () => {
     if (!cart.length) return;
     setSubmitting(true);
     try {
+      let deliveryDetails: any;
+      if (fulfillmentType === 'delivery') {
+        const saved = user?.addresses?.find((a: any) => a._id === selectedAddressId);
+        if (saved) {
+          deliveryDetails = { address: saved };
+        } else {
+          const recName = addrDraft.recipientName.trim() || user?.name || guestName.trim();
+          const recPhone = addrDraft.phone.trim() || user?.phone || guestPhone.trim();
+          if (!recName || !isValidIndianPhone(recPhone)) {
+            Alert.alert('Address Required', 'Enter recipient name and valid 10-digit mobile number.');
+            setSubmitting(false);
+            return;
+          }
+          if (!addrDraft.village.trim() && !addrDraft.mohalla.trim() && !addrDraft.street.trim()) {
+            Alert.alert('Address Required', 'Enter Village/Town, Mohalla, or Street.');
+            setSubmitting(false);
+            return;
+          }
+          if (!addrDraft.district.trim() || !addrDraft.state.trim() || !/^\d{6}$/.test(addrDraft.zipCode.trim())) {
+            Alert.alert('Address Required', 'Enter District, State, and 6-digit PIN code.');
+            setSubmitting(false);
+            return;
+          }
+          const builtAddr = {
+            ...addrDraft,
+            recipientName: recName,
+            phone: recPhone,
+            city: addrDraft.village || addrDraft.district,
+            latitude: addrDraft.latitude ? Number(addrDraft.latitude) : null,
+            longitude: addrDraft.longitude ? Number(addrDraft.longitude) : null
+          };
+          if (user) {
+            try {
+              await MobileAPI.post('/auth/addresses', builtAddr);
+              await refreshProfile();
+            } catch {}
+          }
+          deliveryDetails = { address: builtAddr };
+        }
+      }
+
       const { data: reval } = await MobileAPI.post('/orders/validate-cart', {
         fulfillmentType,
         items: cart.map((c) => ({
@@ -40,6 +106,7 @@ export default function CartCheckoutScreen() {
           quantity: c.quantity
         })),
         fulfillmentType,
+        deliveryDetails,
         paymentMethod,
         guestContact: !user ? { name: guestName, phone: guestPhone, verified: true } : undefined,
         source: 'mobile',
@@ -71,31 +138,38 @@ export default function CartCheckoutScreen() {
     );
   }
 
+  const mapsUrl = storeConfig?.mapsUrl || buildStoreMapsUrl(storeConfig?.address);
+  const addressConfigured = Boolean(storeConfig?.addressConfigured ?? isStoreAddressConfigured(storeConfig?.address));
+
   return (
-    <View style={styles.container}>
+    <ScrollView style={styles.container} contentContainerStyle={{ paddingBottom: 30, gap: 10 }}>
       <Text style={styles.heading}>{strings.cart} ({cart.length})</Text>
-      <FlatList
-        data={cart}
-        keyExtractor={(c) => `${c.product._id}-${c.variantId}`}
-        ListEmptyComponent={<Text style={styles.empty}>{strings.emptyCart}</Text>}
-        renderItem={({ item }) => (
-          <View style={styles.row}>
-            <View style={{ flex: 1 }}>
-              <Text style={styles.itemTitle}>{item.product.name}</Text>
-              <Text style={styles.itemSub}>{item.variantLabel} • ₹{(item.unitPricePaise / 100).toFixed(0)}</Text>
+      {cart.length === 0 ? (
+        <Text style={styles.empty}>{strings.emptyCart}</Text>
+      ) : (
+        <FlatList
+          scrollEnabled={false}
+          data={cart}
+          keyExtractor={(c) => `${c.product._id}-${c.variantId}`}
+          renderItem={({ item }) => (
+            <View style={styles.row}>
+              <View style={{ flex: 1 }}>
+                <Text style={styles.itemTitle}>{item.product.name}</Text>
+                <Text style={styles.itemSub}>{item.variantLabel} • ₹{(item.unitPricePaise / 100).toFixed(0)}</Text>
+              </View>
+              <View style={styles.stepper}>
+                <TouchableOpacity onPress={() => updateQty(item.product._id, item.variantId, item.quantity - 1)} style={styles.stepBtn}>
+                  <Text style={styles.stepText}>-</Text>
+                </TouchableOpacity>
+                <Text style={styles.qty}>{item.quantity}</Text>
+                <TouchableOpacity onPress={() => updateQty(item.product._id, item.variantId, item.quantity + 1)} style={styles.stepBtn}>
+                  <Text style={styles.stepText}>+</Text>
+                </TouchableOpacity>
+              </View>
             </View>
-            <View style={styles.stepper}>
-              <TouchableOpacity onPress={() => updateQty(item.product._id, item.variantId, item.quantity - 1)} style={styles.stepBtn}>
-                <Text style={styles.stepText}>-</Text>
-              </TouchableOpacity>
-              <Text style={styles.qty}>{item.quantity}</Text>
-              <TouchableOpacity onPress={() => updateQty(item.product._id, item.variantId, item.quantity + 1)} style={styles.stepBtn}>
-                <Text style={styles.stepText}>+</Text>
-              </TouchableOpacity>
-            </View>
-          </View>
-        )}
-      />
+          )}
+        />
+      )}
 
       {cart.length > 0 && (
         <View style={styles.footer}>
@@ -110,30 +184,80 @@ export default function CartCheckoutScreen() {
               onPress={() => { setFulfillmentType('pickup'); setPaymentMethod('pay_at_store'); }}
               style={[styles.modeBtn, fulfillmentType === 'pickup' && styles.modeBtnActive]}
             >
-              <Text style={[styles.modeText, fulfillmentType === 'pickup' && { color: '#fff' }]}>Store Pickup (Free)</Text>
+              <Text style={[styles.modeText, fulfillmentType === 'pickup' && { color: '#fff' }]}>{strings.pickupFromShop}</Text>
             </TouchableOpacity>
             {deliveryEnabled && (
               <TouchableOpacity
                 onPress={() => { setFulfillmentType('delivery'); setPaymentMethod('cod'); }}
                 style={[styles.modeBtn, fulfillmentType === 'delivery' && styles.modeBtnActive]}
               >
-                <Text style={[styles.modeText, fulfillmentType === 'delivery' && { color: '#fff' }]}>Home Delivery</Text>
+                <Text style={[styles.modeText, fulfillmentType === 'delivery' && { color: '#fff' }]}>{strings.homeDelivery}</Text>
               </TouchableOpacity>
             )}
           </View>
+
+          {fulfillmentType === 'pickup' ? (
+            <View style={styles.infoCard}>
+              <Text style={{ fontWeight: '900', color: '#065f46', fontSize: 13 }}>{strings.shopAddress}</Text>
+              <Text style={{ fontSize: 12, color: '#334155', marginTop: 2 }}>
+                {addressConfigured ? formatStoreAddress(storeConfig?.address) : strings.addressNotConfiguredNotice}
+              </Text>
+              <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: 8 }}>
+                <TouchableOpacity
+                  onPress={() => Linking.openURL(buildTelUrl(storeConfig?.phone || BUSINESS_CONTACT.phone))}
+                  style={styles.miniBtn}
+                >
+                  <Text style={styles.miniBtnText}>{strings.callShopkeeper}</Text>
+                </TouchableOpacity>
+                {mapsUrl ? (
+                  <TouchableOpacity onPress={() => Linking.openURL(mapsUrl)} style={styles.miniBtn}>
+                    <Text style={styles.miniBtnText}>{strings.getDirections}</Text>
+                  </TouchableOpacity>
+                ) : null}
+              </View>
+            </View>
+          ) : (
+            <View style={{ gap: 8, marginBottom: 10 }}>
+              {(user?.addresses || []).length > 0 && (
+                <View style={{ gap: 6 }}>
+                  {user.addresses.map((a: any) => (
+                    <TouchableOpacity
+                      key={a._id}
+                      onPress={() => setSelectedAddressId(a._id)}
+                      style={[styles.addrPick, selectedAddressId === a._id && { borderColor: '#15803d', backgroundColor: '#ecfdf5' }]}
+                    >
+                      <Text style={{ fontWeight: '900', fontSize: 12 }}>{a.label} — {a.recipientName || user.name}</Text>
+                      <Text style={{ fontSize: 12, color: '#475569' }}>
+                        {[a.houseNumber, a.village, a.mohalla, a.street, a.district, a.zipCode].filter(Boolean).join(', ')}
+                      </Text>
+                    </TouchableOpacity>
+                  ))}
+                  <TouchableOpacity onPress={() => setSelectedAddressId(selectedAddressId ? '' : user.addresses[0]._id)}>
+                    <Text style={{ color: '#15803d', fontWeight: '800', fontSize: 12 }}>
+                      {selectedAddressId ? `+ ${strings.addNewAddress}` : 'Use Saved Address'}
+                    </Text>
+                  </TouchableOpacity>
+                </View>
+              )}
+              {(!user?.addresses?.length || !selectedAddressId) && (
+                <MobileAddressForm value={addrDraft} onChange={setAddrDraft} />
+              )}
+            </View>
+          )}
+
           <Text style={styles.total}>Estimated Total: ₹{(subtotalPaise / 100).toFixed(2)}</Text>
           <TouchableOpacity onPress={placeOrder} disabled={submitting} style={styles.primaryBtn}>
             <Text style={styles.primaryBtnText}>{submitting ? 'Placing...' : strings.orderNow}</Text>
           </TouchableOpacity>
         </View>
       )}
-    </View>
+    </ScrollView>
   );
 }
 
 const styles = StyleSheet.create({
   container: { flex: 1, backgroundColor: '#f0fdf4', padding: 14 },
-  heading: { fontSize: 20, fontWeight: '900', marginBottom: 10 },
+  heading: { fontSize: 20, fontWeight: '900', marginBottom: 4 },
   empty: { textAlign: 'center', marginTop: 40, fontWeight: '700', color: '#64748b' },
   row: { flexDirection: 'row', backgroundColor: '#fff', padding: 12, borderRadius: 14, marginBottom: 8, alignItems: 'center' },
   itemTitle: { fontWeight: '800', fontSize: 15 },
@@ -145,9 +269,13 @@ const styles = StyleSheet.create({
   footer: { backgroundColor: '#fff', padding: 14, borderRadius: 16, borderWidth: 1.5, borderColor: '#bbf7d0' },
   input: { borderWidth: 1.5, borderColor: '#bbf7d0', borderRadius: 10, paddingHorizontal: 12, minHeight: 44 },
   toggleRow: { flexDirection: 'row', gap: 8, marginBottom: 10 },
-  modeBtn: { flex: 1, minHeight: 44, borderRadius: 10, borderWidth: 1.5, borderColor: '#15803d', justifyContent: 'center', alignItems: 'center' },
+  modeBtn: { flex: 1, minHeight: 44, borderRadius: 10, borderWidth: 1.5, borderColor: '#15803d', justifyContent: 'center', alignItems: 'center', paddingHorizontal: 8 },
   modeBtnActive: { backgroundColor: '#15803d' },
-  modeText: { fontWeight: '800', color: '#15803d', fontSize: 13 },
+  modeText: { fontWeight: '800', color: '#15803d', fontSize: 12 },
+  infoCard: { backgroundColor: '#ecfdf5', padding: 10, borderRadius: 12, marginBottom: 10, borderWidth: 1, borderColor: '#bbf7d0' },
+  miniBtn: { borderWidth: 1, borderColor: '#15803d', borderRadius: 8, paddingHorizontal: 10, paddingVertical: 6, backgroundColor: '#fff' },
+  miniBtnText: { fontWeight: '800', color: '#15803d', fontSize: 11 },
+  addrPick: { borderWidth: 1.5, borderColor: '#cbd5e1', borderRadius: 10, padding: 10, backgroundColor: '#fff' },
   total: { fontSize: 18, fontWeight: '900', marginBottom: 10 },
   primaryBtn: { backgroundColor: '#15803d', minHeight: 50, borderRadius: 12, justifyContent: 'center', alignItems: 'center' },
   primaryBtnText: { color: '#fff', fontWeight: '900', fontSize: 16 },

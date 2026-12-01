@@ -20,12 +20,14 @@ interface StoreCtx {
   setLowBandwidth: (v: boolean) => void;
   user: any;
   setUserSession: (data: any) => Promise<void>;
+  refreshProfile: () => Promise<void>;
   logout: () => Promise<void>;
   cart: CartEntry[];
   addToCart: (product: any, variant?: any) => void;
   updateQty: (productId: string, variantId: string, qty: number) => void;
   clearCart: () => void;
   storeConfig: any;
+  refreshStoreConfig: () => Promise<void>;
 }
 
 const Ctx = createContext<StoreCtx>({} as StoreCtx);
@@ -38,6 +40,22 @@ export const MobileStoreProvider: React.FC<{ children: React.ReactNode }> = ({ c
   const [cart, setCart] = useState<CartEntry[]>([]);
   const [storeConfig, setStoreConfig] = useState<any>(null);
 
+  const refreshStoreConfig = async () => {
+    try {
+      const { data } = await MobileAPI.get('/orders/store-config');
+      setStoreConfig(data);
+    } catch {}
+  };
+
+  const refreshProfile = async () => {
+    try {
+      const { data } = await MobileAPI.get('/auth/profile');
+      const merged = { ...(user || {}), ...data };
+      await SecureStore.setItemAsync('kk_customer_user', JSON.stringify(merged));
+      setUser(merged);
+    } catch {}
+  };
+
   useEffect(() => {
     AsyncStorage.getItem(CART_KEY).then((raw) => {
       if (raw) {
@@ -49,7 +67,7 @@ export const MobileStoreProvider: React.FC<{ children: React.ReactNode }> = ({ c
         try { setUser(JSON.parse(raw)); } catch {}
       }
     });
-    MobileAPI.get('/orders/store-config').then(({ data }) => setStoreConfig(data)).catch(() => {});
+    refreshStoreConfig();
   }, []);
 
   useEffect(() => {
@@ -106,12 +124,14 @@ export const MobileStoreProvider: React.FC<{ children: React.ReactNode }> = ({ c
         setLowBandwidth,
         user,
         setUserSession,
+        refreshProfile,
         logout,
         cart,
         addToCart,
         updateQty,
         clearCart,
-        storeConfig
+        storeConfig,
+        refreshStoreConfig
       }}
     >
       {children}

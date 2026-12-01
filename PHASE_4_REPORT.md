@@ -76,3 +76,15 @@ See full handover record in [`AGENT_HANDOVER_REPORT.md`](file:///Users/arjunsing
 2. **Live Payment Gateway (`PAYMENT_MODE=live`) & TRAI DLT SMS OTP:** Live Razorpay merchant KYC keys & TRAI DLT credentials are not configured in dev; online payment runs in `PAYMENT_MODE=test`.
 3. **Play Store Release Keystore / Apple Developer Signing:** Current APKs are signed with the Android RSA debug certificate (`CN=Android Debug`) for emulator/direct sideload testing; Google Play Console AAB & iOS IPA builds require dedicated release keystores & Apple provisioning profiles.
 4. **Physical Smartphone Hardware & Human Village Field Testing:** Emulator testing verified both APKs cleanly; testing on low-cost physical Android hardware and observing real rural customers remains necessary before launch.
+
+---
+
+## 6. Contact Settings & Customer Address Management Update
+- **Business Contact Details:** Updated DB defaults, seeder, and all customer/mobile UI fallbacks to `+91 9329341756` (`tel:+919329341756`, `https://wa.me/919329341756`), with zero remaining `9876543210` dummy numbers in frontend/mobile source.
+- **Shopkeeper Store Settings:** Added full Store Settings editor in `admin-web` (Simple Mode tile + Advanced Settings tab) and `mobile-shopkeeper` syncing Shop Name, Owner Name, Contact/WhatsApp/Support numbers, full shop address, Google Maps URL, timings, weekly holiday, and pickup instructions live to customers without rebuilding APKs.
+- **Customer Address Management:** Added Indian village/town-friendly multi-address CRUD (add, edit, delete, set default) with Home/Work/Shop/Other labels, optional House No. & Street, Village/Town, Mohalla/Colony, Landmark, Post Office, Tehsil, District, State, 6-digit PIN, GPS/manual location, and delivery instructions—mandatory only for Home Delivery, optional for Store Pickup.
+- **Re-Verified Checks After Final Edits:**
+  - `npm test --prefix backend`: **3/3 files, 26/26 tests passed** (`7.84s`).
+  - `node tests/browser-e2e.mjs`: **17/17 Playwright assertions passed** (`0` console errors, `0` page errors, `0` failed requests, `0` broken images, `0` overflow `320-768px`).
+  - `mobile-customer` & `mobile-shopkeeper`: `tsc --noEmit` (0 errors), `3/3` + `3/3` runtime tests passed, release APKs rebuilt (`59M` customer, `79M` shopkeeper) & verified on `emulator-5554` (`tests/native-android-smoke.mjs`).
+  - Live `/downloads/khushi-kirana-customer.apk` (`200 OK`) & `/api/orders/store-config` verified on running LAN stack (`npm run dev:lan`).

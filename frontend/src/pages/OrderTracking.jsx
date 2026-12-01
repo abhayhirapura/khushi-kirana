@@ -4,8 +4,16 @@ import API from '../services/api.js';
 import { useStore } from '../context/StoreContext.jsx';
 import {
   ArrowLeft, QrCode, Printer, XCircle, CheckCircle2, Clock,
-  Volume2, CalendarClock, AlertTriangle, Phone, MessageCircle, Users
+  Volume2, CalendarClock, AlertTriangle, Phone, MessageCircle, Users, Navigation
 } from 'lucide-react';
+import {
+  BUSINESS_CONTACT,
+  buildTelUrl,
+  buildWhatsAppUrl,
+  buildStoreMapsUrl,
+  formatStoreAddress,
+  isStoreAddressConfigured
+} from '@khushi/shared';
 
 const OrderTracking = () => {
   const { id } = useParams();
@@ -232,8 +240,22 @@ const OrderTracking = () => {
                 </p>
               )}
               <p className="text-xs text-slate-600">
-                {storeConfig?.storeName || 'Khushi Kirana'} • {storeConfig?.address?.street || 'Heerapura Main Market'}, {storeConfig?.address?.city || 'Jaipur'} ({storeConfig?.openingHours?.openTime || '07:00'} - {storeConfig?.openingHours?.closeTime || '21:30'})
+                {storeConfig?.storeName || 'Khushi Kirana'} •{' '}
+                {isStoreAddressConfigured(storeConfig?.address)
+                  ? formatStoreAddress(storeConfig?.address)
+                  : strings.addressNotConfiguredNotice}{' '}
+                ({storeConfig?.openingHours?.openTime || '07:00'} - {storeConfig?.openingHours?.closeTime || '21:30'})
               </p>
+              {(storeConfig?.mapsUrl || buildStoreMapsUrl(storeConfig?.address)) && (
+                <a
+                  href={storeConfig?.mapsUrl || buildStoreMapsUrl(storeConfig?.address)}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="inline-flex items-center gap-1.5 text-xs font-black text-emerald-700 underline pt-1"
+                >
+                  <Navigation className="w-3.5 h-3.5" /> {strings.getDirections}
+                </a>
+              )}
             </div>
             <div className="bg-white dark:bg-slate-900 px-6 py-4 rounded-2xl border-2 border-emerald-500 text-center">
               <div className="text-[11px] font-black text-slate-500 uppercase">PICKUP OTP</div>
@@ -328,22 +350,33 @@ const OrderTracking = () => {
             </button>
           )}
           <div className="flex flex-wrap gap-2">
-            <a
-              href={`tel:${(storeConfig?.phone || '+919876543210').replace(/\s+/g, '')}`}
-              className="min-h-[44px] px-4 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-800 font-bold text-sm flex items-center gap-1.5"
-            >
-              <Phone className="w-4 h-4" /> Call Shopkeeper
-            </a>
-            {storeConfig?.whatsappNumber && (
+            {(storeConfig?.mapsUrl || buildStoreMapsUrl(storeConfig?.address)) && order.fulfillmentType === 'pickup' && (
               <a
-                href={`https://wa.me/${storeConfig.whatsappNumber.replace(/\D/g, '')}?text=${encodeURIComponent(`Order ${order.orderNumber} help`)}`}
+                href={storeConfig?.mapsUrl || buildStoreMapsUrl(storeConfig?.address)}
                 target="_blank"
                 rel="noreferrer"
-                className="min-h-[44px] px-4 rounded-xl bg-green-600 text-white font-bold text-sm flex items-center gap-1.5"
+                className="min-h-[44px] px-4 rounded-xl bg-slate-100 border border-slate-300 text-slate-800 font-bold text-sm flex items-center gap-1.5"
               >
-                <MessageCircle className="w-4 h-4" /> WhatsApp
+                <Navigation className="w-4 h-4" /> {strings.getDirections}
               </a>
             )}
+            <a
+              href={buildTelUrl(storeConfig?.customerSupportPhone || storeConfig?.phone || BUSINESS_CONTACT.phone)}
+              className="min-h-[44px] px-4 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-800 font-bold text-sm flex items-center gap-1.5"
+            >
+              <Phone className="w-4 h-4" /> {strings.callShopkeeper}
+            </a>
+            <a
+              href={buildWhatsAppUrl(
+                storeConfig?.whatsappNumber || BUSINESS_CONTACT.whatsappNumber,
+                `Namaste ${storeConfig?.storeName || 'Khushi Kirana'}, Order ${order.orderNumber} (${order.fulfillmentType === 'pickup' ? 'Store Pickup' : 'Home Delivery'}) ke liye sahayata chahiye.`
+              )}
+              target="_blank"
+              rel="noreferrer"
+              className="min-h-[44px] px-4 rounded-xl bg-green-600 text-white font-bold text-sm flex items-center gap-1.5"
+            >
+              <MessageCircle className="w-4 h-4" /> {strings.chatOnWhatsapp}
+            </a>
           </div>
         </div>
       </div>

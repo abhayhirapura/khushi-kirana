@@ -234,6 +234,31 @@ export const addAddress = async (req, res) => {
     const user = await User.findById(req.user._id);
     if (!user) return res.status(404).json({ message: 'User not found' });
 
+    const recipientName = String(req.body.recipientName || user.name || '').trim();
+    const phone = String(req.body.phone || user.phone || '').trim();
+    const alternatePhone = String(req.body.alternatePhone || '').trim();
+    const houseNumber = String(req.body.houseNumber || '').trim();
+    const village = String(req.body.village || '').trim();
+    const mohalla = String(req.body.mohalla || '').trim();
+    const street = String(req.body.street || '').trim();
+    const district = String(req.body.district || '').trim();
+    const state = String(req.body.state || '').trim();
+    const zipCode = String(req.body.zipCode || '').replace(/\D/g, '');
+
+    if (!recipientName) return res.status(400).json({ message: 'Full name is required for address' });
+    if (!/^[6-9]\d{9}$/.test(phone.replace(/\D/g, '').slice(-10))) {
+      return res.status(400).json({ message: 'Please enter a valid 10-digit Indian mobile number' });
+    }
+    if (alternatePhone && !/^[6-9]\d{9}$/.test(alternatePhone.replace(/\D/g, '').slice(-10))) {
+      return res.status(400).json({ message: 'Alternate mobile number must be a valid 10-digit number' });
+    }
+    if (!village && !mohalla && !street) {
+      return res.status(400).json({ message: 'Please enter Village/Town, Mohalla, or Street' });
+    }
+    if (!district || !state || !/^\d{6}$/.test(zipCode)) {
+      return res.status(400).json({ message: 'District, State, and valid 6-digit PIN code are required' });
+    }
+
     if (req.body.isDefault) {
       user.addresses.forEach((a) => { a.isDefault = false; });
     }
@@ -241,18 +266,24 @@ export const addAddress = async (req, res) => {
 
     user.addresses.push({
       label: req.body.label || 'Home',
-      recipientName: req.body.recipientName || user.name,
-      phone: req.body.phone || user.phone || '',
-      village: req.body.village || '',
-      mohalla: req.body.mohalla || '',
-      street: req.body.street,
-      landmark: req.body.landmark || '',
-      city: req.body.city || 'Jaipur',
-      district: req.body.district || 'Jaipur',
-      state: req.body.state || 'Rajasthan',
-      zipCode: req.body.zipCode,
-      latitude: req.body.latitude,
-      longitude: req.body.longitude,
+      recipientName,
+      phone,
+      alternatePhone,
+      houseNumber,
+      village,
+      mohalla,
+      street,
+      landmark: String(req.body.landmark || '').trim(),
+      postOffice: String(req.body.postOffice || '').trim(),
+      tehsil: String(req.body.tehsil || '').trim(),
+      city: String(req.body.city || village || district).trim(),
+      district,
+      state,
+      zipCode,
+      latitude: req.body.latitude !== undefined ? Number(req.body.latitude) : undefined,
+      longitude: req.body.longitude !== undefined ? Number(req.body.longitude) : undefined,
+      locationSource: req.body.locationSource === 'gps' ? 'gps' : 'manual',
+      deliveryInstructions: String(req.body.deliveryInstructions || '').trim(),
       isDefault
     });
 
@@ -271,7 +302,22 @@ export const updateAddress = async (req, res) => {
     const addr = user.addresses.id(req.params.id);
     if (!addr) return res.status(404).json({ message: 'Address not found' });
 
-    const fields = ['label', 'recipientName', 'phone', 'village', 'mohalla', 'street', 'landmark', 'city', 'district', 'state', 'zipCode', 'latitude', 'longitude'];
+    if (req.body.phone !== undefined && !/^[6-9]\d{9}$/.test(String(req.body.phone).replace(/\D/g, '').slice(-10))) {
+      return res.status(400).json({ message: 'Please enter a valid 10-digit Indian mobile number' });
+    }
+    if (req.body.alternatePhone !== undefined && String(req.body.alternatePhone).trim() !== '' && !/^[6-9]\d{9}$/.test(String(req.body.alternatePhone).replace(/\D/g, '').slice(-10))) {
+      return res.status(400).json({ message: 'Alternate mobile number must be valid' });
+    }
+    if (req.body.zipCode !== undefined && !/^\d{6}$/.test(String(req.body.zipCode).replace(/\D/g, ''))) {
+      return res.status(400).json({ message: 'Valid 6-digit PIN code is required' });
+    }
+
+    const fields = [
+      'label', 'recipientName', 'phone', 'alternatePhone', 'houseNumber',
+      'village', 'mohalla', 'street', 'landmark', 'postOffice', 'tehsil',
+      'city', 'district', 'state', 'zipCode', 'latitude', 'longitude',
+      'locationSource', 'deliveryInstructions'
+    ];
     for (const f of fields) {
       if (req.body[f] !== undefined) addr[f] = req.body[f];
     }
@@ -284,6 +330,17 @@ export const updateAddress = async (req, res) => {
   } catch (error) {
     res.status(400).json({ message: error.message });
   }
+};
+
+export const setDefaultAddress = async (req, res) => {
+  const user = await User.findById(req.user._id);
+  if (!user) return res.status(404).json({ message: 'User not found' });
+  const target = user.addresses.id(req.params.id);
+  if (!target) return res.status(404).json({ message: 'Address not found' });
+
+  user.addresses.forEach((a) => { a.isDefault = a._id.toString() === req.params.id; });
+  await user.save();
+  res.json(user.addresses);
 };
 
 export const deleteAddress = async (req, res) => {

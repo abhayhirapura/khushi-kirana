@@ -5,6 +5,7 @@ import { useCart } from '../context/CartContext.jsx';
 import { useStore } from '../context/StoreContext.jsx';
 import ThemeToggle from './ThemeToggle.jsx';
 import API from '../services/api.js';
+import { BUSINESS_CONTACT, buildTelUrl } from '@khushi/shared';
 import {
   ShoppingBasket,
   Search,
@@ -170,15 +171,13 @@ const Navbar = ({ setSearchQuery, onOpenAssistant }) => {
               <span>{strings.lowBandwidth}</span>
             </button>
 
-            {storeConfig?.phone && (
-              <a
-                href={`tel:${storeConfig.phone.replace(/\s+/g, '')}`}
-                className="hidden md:inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-emerald-800/80 hover:bg-emerald-600 font-bold"
-              >
-                <Phone className="w-3.5 h-3.5" />
-                <span>{storeConfig.phone}</span>
-              </a>
-            )}
+            <a
+              href={buildTelUrl(storeConfig?.phone || BUSINESS_CONTACT.phone)}
+              className="hidden md:inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-emerald-800/80 hover:bg-emerald-600 font-bold"
+            >
+              <Phone className="w-3.5 h-3.5" />
+              <span>{storeConfig?.phone || BUSINESS_CONTACT.phone}</span>
+            </a>
           </div>
         </div>
       </div>
@@ -192,10 +191,10 @@ const Navbar = ({ setSearchQuery, onOpenAssistant }) => {
             </div>
             <div>
               <span className="text-xl sm:text-2xl font-black text-emerald-700 dark:text-emerald-400 block leading-none">
-                {strings.brandName}
+                {storeConfig?.storeName || strings.brandName}
               </span>
               <span className="text-[11px] font-bold text-slate-500 dark:text-slate-400">
-                Heerapura, Jaipur
+                {[storeConfig?.address?.villageOrTown || storeConfig?.address?.city, storeConfig?.address?.district].filter(Boolean).join(', ') || 'Direct Kirana Store'}
               </span>
             </div>
           </Link>

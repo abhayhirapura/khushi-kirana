@@ -1,11 +1,12 @@
 import React, { useEffect, useState } from 'react';
-import { View, Text, ScrollView, TouchableOpacity, StyleSheet, Alert } from 'react-native';
+import { View, Text, ScrollView, TouchableOpacity, StyleSheet, Alert, Linking } from 'react-native';
+import { BUSINESS_CONTACT, buildTelUrl, buildWhatsAppUrl } from '@khushi/shared';
 import MobileAPI from '../services/api';
 import { useMobileStore } from '../context/MobileStoreContext';
 
 export default function ProductDetailScreen({ route }: any) {
   const { productId } = route.params;
-  const { addToCart, strings, user } = useMobileStore();
+  const { addToCart, strings, user, storeConfig } = useMobileStore();
   const [product, setProduct] = useState<any>(null);
   const [selectedIdx, setSelectedIdx] = useState(0);
 
@@ -69,6 +70,28 @@ export default function ProductDetailScreen({ route }: any) {
             <Text style={styles.btnText}>Notify When Back in Stock</Text>
           </TouchableOpacity>
         )}
+
+        <View style={styles.varRow}>
+          <TouchableOpacity
+            onPress={() =>
+              Linking.openURL(
+                buildWhatsAppUrl(
+                  storeConfig?.whatsappNumber || BUSINESS_CONTACT.whatsappNumber,
+                  `Namaste ${storeConfig?.storeName || 'Khushi Kirana'}, mujhe "${product.name}"${activeVar ? ` (${activeVar.label})` : ''} ke baare mein jaankari chahiye.`
+                )
+              )
+            }
+            style={[styles.varChip, { flex: 1, backgroundColor: '#16a34a', borderColor: '#16a34a', alignItems: 'center' }]}
+          >
+            <Text style={[styles.varText, { color: '#fff' }]}>{strings.chatOnWhatsapp}</Text>
+          </TouchableOpacity>
+          <TouchableOpacity
+            onPress={() => Linking.openURL(buildTelUrl(storeConfig?.phone || BUSINESS_CONTACT.phone))}
+            style={[styles.varChip, { alignItems: 'center' }]}
+          >
+            <Text style={styles.varText}>{strings.callShopkeeper}</Text>
+          </TouchableOpacity>
+        </View>
       </View>
     </ScrollView>
   );

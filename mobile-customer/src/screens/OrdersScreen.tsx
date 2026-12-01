@@ -1,13 +1,15 @@
 import React, { useEffect, useState } from 'react';
-import { View, Text, FlatList, StyleSheet, TouchableOpacity } from 'react-native';
+import { View, Text, FlatList, StyleSheet, TouchableOpacity, Linking } from 'react-native';
+import { BUSINESS_CONTACT, buildTelUrl, buildWhatsAppUrl, buildStoreMapsUrl } from '@khushi/shared';
 import MobileAPI from '../services/api';
 import { useMobileStore } from '../context/MobileStoreContext';
 
 export default function OrdersScreen() {
-  const { user, strings } = useMobileStore();
+  const { user, strings, storeConfig, refreshStoreConfig } = useMobileStore();
   const [orders, setOrders] = useState<any[]>([]);
 
   const loadOrders = () => {
+    refreshStoreConfig();
     if (!user) return;
     MobileAPI.get('/orders/myorders').then(({ data }) => setOrders(data || [])).catch(() => {});
   };
@@ -41,6 +43,35 @@ export default function OrdersScreen() {
               {item.pickupDetails?.pickupOtp && (
                 <Text style={styles.otp}>Pickup OTP: {item.pickupDetails.pickupOtp}</Text>
               )}
+              <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: 8 }}>
+                <TouchableOpacity
+                  onPress={() => Linking.openURL(buildTelUrl(storeConfig?.customerSupportPhone || storeConfig?.phone || BUSINESS_CONTACT.phone))}
+                  style={[styles.refreshBtn, { backgroundColor: '#ecfdf5', borderWidth: 1, borderColor: '#86efac' }]}
+                >
+                  <Text style={{ color: '#15803d', fontWeight: '800', fontSize: 12 }}>{strings.callShopkeeper}</Text>
+                </TouchableOpacity>
+                <TouchableOpacity
+                  onPress={() =>
+                    Linking.openURL(
+                      buildWhatsAppUrl(
+                        storeConfig?.whatsappNumber || BUSINESS_CONTACT.whatsappNumber,
+                        `Namaste ${storeConfig?.storeName || 'Khushi Kirana'}, Order ${item.orderNumber} ke liye madad chahiye.`
+                      )
+                    )
+                  }
+                  style={[styles.refreshBtn, { backgroundColor: '#16a34a' }]}
+                >
+                  <Text style={[styles.refreshText, { fontSize: 12 }]}>{strings.chatOnWhatsapp}</Text>
+                </TouchableOpacity>
+                {item.fulfillmentType === 'pickup' && (storeConfig?.mapsUrl || buildStoreMapsUrl(storeConfig?.address)) ? (
+                  <TouchableOpacity
+                    onPress={() => Linking.openURL(storeConfig?.mapsUrl || buildStoreMapsUrl(storeConfig?.address))}
+                    style={[styles.refreshBtn, { backgroundColor: '#0f172a' }]}
+                  >
+                    <Text style={[styles.refreshText, { fontSize: 12 }]}>{strings.getDirections}</Text>
+                  </TouchableOpacity>
+                ) : null}
+              </View>
             </View>
           )}
         />

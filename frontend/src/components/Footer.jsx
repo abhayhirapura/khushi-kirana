@@ -1,17 +1,39 @@
 import React from 'react';
-import { Phone, MapPin, ShieldCheck, MessageCircle, Smartphone } from 'lucide-react';
+import { Phone, MapPin, ShieldCheck, MessageCircle, Smartphone, Navigation, Clock } from 'lucide-react';
+import {
+  BUSINESS_CONTACT,
+  buildTelUrl,
+  buildWhatsAppUrl,
+  buildStoreMapsUrl,
+  formatStoreAddress,
+  isStoreAddressConfigured
+} from '@khushi/shared';
 import { useStore } from '../context/StoreContext.jsx';
 
 const Footer = () => {
   const { storeConfig, strings } = useStore();
   const apkUrl = storeConfig?.apkDownloadUrl;
+  const displayPhone = storeConfig?.phone || BUSINESS_CONTACT.phone;
+  const supportPhone = storeConfig?.customerSupportPhone || displayPhone;
+  const addressConfigured = Boolean(storeConfig?.addressConfigured ?? isStoreAddressConfigured(storeConfig?.address));
+  const formattedAddress = addressConfigured
+    ? formatStoreAddress(storeConfig?.address)
+    : strings.addressNotConfiguredNotice;
+  const mapsUrl = storeConfig?.mapsUrl || buildStoreMapsUrl(storeConfig?.address);
+  const whatsappUrl = buildWhatsAppUrl(
+    storeConfig?.whatsappNumber || BUSINESS_CONTACT.whatsappNumber,
+    `Namaste ${storeConfig?.storeName || 'Khushi Kirana'}, mujhe kirana order aur store ki jaankari chahiye.`
+  );
 
   return (
     <footer className="bg-emerald-950 text-emerald-100 border-t-4 border-emerald-600 mt-16">
       <div className="max-w-7xl mx-auto px-4 py-10 sm:px-6 lg:px-8 grid grid-cols-1 md:grid-cols-3 gap-8">
         <div>
-          <h3 className="text-2xl font-black text-white">{strings.brandName}</h3>
+          <h3 className="text-2xl font-black text-white">{storeConfig?.storeName || strings.brandName}</h3>
           <p className="mt-2 text-sm font-bold text-emerald-300">{strings.tagline}</p>
+          {storeConfig?.ownerName && (
+            <p className="mt-1 text-xs font-bold text-emerald-200">Owner: {storeConfig.ownerName}</p>
+          )}
           <p className="mt-2 text-xs text-emerald-200/80">
             100% pure kirana grains, pulses, cooking oils, spices, packaged snacks, pooja and household essentials.
           </p>
@@ -22,27 +44,50 @@ const Footer = () => {
         </div>
 
         <div>
-          <h4 className="text-sm font-black uppercase tracking-wider text-white mb-3">Store Pickup & Support</h4>
+          <h4 className="text-sm font-black uppercase tracking-wider text-white mb-3">{strings.shopAddress} & Support</h4>
           <ul className="space-y-2.5 text-sm">
             <li className="flex items-start gap-2">
               <MapPin className="w-4 h-4 text-emerald-400 shrink-0 mt-1" />
-              <span>{storeConfig?.address?.street || 'Heerapura Main Market'}, {storeConfig?.address?.city || 'Jaipur'} ({storeConfig?.address?.pincode || '302021'})</span>
+              <span>{formattedAddress}</span>
+            </li>
+            <li className="flex items-center gap-2 text-xs text-emerald-200">
+              <Clock className="w-4 h-4 text-emerald-400 shrink-0" />
+              <span>
+                {storeConfig?.openingHours?.openTime || '07:00'} – {storeConfig?.openingHours?.closeTime || '21:30'}
+                {storeConfig?.openingHours?.weeklyHoliday ? ` • Weekly Off: ${storeConfig.openingHours.weeklyHoliday}` : ''}
+              </span>
             </li>
             <li className="flex items-center gap-2">
               <Phone className="w-4 h-4 text-emerald-400" />
-              <a href={`tel:${(storeConfig?.phone || '+919876543210').replace(/\s+/g, '')}`} className="font-bold hover:underline">
-                {storeConfig?.phone || '+91 98765 43210'}
+              <a href={buildTelUrl(supportPhone)} className="font-bold hover:underline">
+                {displayPhone}
               </a>
             </li>
-            <li>
+            <li className="flex flex-wrap gap-2 pt-1">
               <a
-                href={`https://wa.me/${(storeConfig?.whatsappNumber || '919876543210').replace(/\D/g, '')}`}
+                href={buildTelUrl(supportPhone)}
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-emerald-800 hover:bg-emerald-700 text-white font-bold text-xs min-h-[44px]"
+              >
+                <Phone className="w-4 h-4" /> {strings.callShopkeeper}
+              </a>
+              <a
+                href={whatsappUrl}
                 target="_blank"
                 rel="noreferrer"
-                className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-sm min-h-[44px]"
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs min-h-[44px]"
               >
-                <MessageCircle className="w-4 h-4" /> WhatsApp Shopkeeper
+                <MessageCircle className="w-4 h-4" /> {strings.chatOnWhatsapp}
               </a>
+              {mapsUrl && (
+                <a
+                  href={mapsUrl}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-white/10 hover:bg-white/20 text-white font-bold text-xs min-h-[44px]"
+                >
+                  <Navigation className="w-4 h-4" /> {strings.getDirections}
+                </a>
+              )}
             </li>
           </ul>
         </div>

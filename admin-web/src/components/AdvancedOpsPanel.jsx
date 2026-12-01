@@ -2,6 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { ALLOWED_CATEGORIES } from '@khushi/shared';
 import AdminAPI from '../api.js';
 import { Building2, Sliders, Users, ShieldAlert, CreditCard, PackageSearch, Settings } from 'lucide-react';
+import StoreSettingsPanel from './StoreSettingsPanel.jsx';
 
 export default function AdvancedOpsPanel({ settings, products, onRefresh }) {
   const [subTab, setSubTab] = useState('suppliers');
@@ -232,28 +233,7 @@ export default function AdvancedOpsPanel({ settings, products, onRefresh }) {
       )}
 
       {subTab === 'settings' && (
-        <div className="bg-white p-5 rounded-2xl border space-y-3 text-sm">
-          <h3 className="font-black">Store & AI Configuration</h3>
-          {aiStatus && (
-            <div className="p-3 rounded-xl bg-slate-50 font-bold">
-              Active AI / OCR Engine: <span className="text-emerald-700">{aiStatus.activeEngine}</span> (External AI Active: {String(aiStatus.externalAiActive)})
-            </div>
-          )}
-          {settings && (
-            <div className="flex flex-wrap gap-3">
-              <button
-                type="button"
-                onClick={async () => {
-                  await AdminAPI.put('/admin/settings', { isTemporarilyPaused: !settings.isTemporarilyPaused });
-                  onRefresh();
-                }}
-                className="min-h-[44px] px-4 rounded-xl bg-amber-500 text-white font-bold"
-              >
-                {settings.isTemporarilyPaused ? 'Resume Store Orders' : 'Temporarily Pause Store Orders'}
-              </button>
-            </div>
-          )}
-        </div>
+        <StoreSettingsPanel settings={settings} aiStatus={aiStatus} onRefresh={onRefresh} />
       )}
 
       {subTab === 'audits' && (

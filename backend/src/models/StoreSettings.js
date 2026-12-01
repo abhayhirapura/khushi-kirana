@@ -3,22 +3,29 @@ import mongoose from 'mongoose';
 const storeSettingsSchema = new mongoose.Schema({
   key: { type: String, default: 'default', unique: true },
   storeName: { type: String, default: 'Khushi Kirana' },
-  ownerName: { type: String, default: 'Annu Rajawat Heerapura' },
+  ownerName: { type: String, default: '' },
   taglineHi: { type: String, default: 'घर से ऑर्डर करें, दुकान से तुरंत सामान लें।' },
   taglineEn: { type: String, default: 'Order Online. Pick Up. No Waiting.' },
-  phone: { type: String, default: '+91 98765 43210' },
-  whatsappNumber: { type: String, default: '+919876543210' },
-  email: { type: String, default: 'support@khushikirana.com' },
+  phone: { type: String, default: '+91 9329341756' },
+  whatsappNumber: { type: String, default: '+91 9329341756' },
+  customerSupportPhone: { type: String, default: '+91 9329341756' },
+  email: { type: String, default: '' },
   gstin: { type: String, default: '' },
   address: {
-    street: { type: String, default: 'Heerapura Main Market, Ajmer Road' },
-    city: { type: String, default: 'Jaipur' },
-    state: { type: String, default: 'Rajasthan' },
-    pincode: { type: String, default: '302021' }
+    street: { type: String, default: '' },
+    villageOrTown: { type: String, default: '' },
+    district: { type: String, default: '' },
+    state: { type: String, default: '' },
+    pincode: { type: String, default: '' },
+    landmark: { type: String, default: '' },
+    googleMapsUrl: { type: String, default: '' },
+    latitude: { type: Number },
+    longitude: { type: Number }
   },
   openingHours: {
     openTime: { type: String, default: '07:00' },
     closeTime: { type: String, default: '21:30' },
+    weeklyHoliday: { type: String, default: '' },
     weeklyOffDay: { type: String, default: '' }
   },
   holidays: [{ date: String, reason: String }],
@@ -28,6 +35,10 @@ const storeSettingsSchema = new mongoose.Schema({
   pickupConfig: {
     enabled: { type: Boolean, default: true },
     expressMinutes: { type: Number, default: 20 },
+    instructions: {
+      type: String,
+      default: 'दुकान पर अपना Pickup OTP या QR कोड दिखाएं और पैक किया हुआ सामान तुरंत लें।'
+    },
     slots: {
       type: [String],
       default: [
@@ -43,13 +54,13 @@ const storeSettingsSchema = new mongoose.Schema({
 
   // Shopkeeper-controlled optional home delivery
   deliveryConfig: {
-    enabled: { type: Boolean, default: false }, // Pickup-first by default; shopkeeper can toggle ON anytime
+    enabled: { type: Boolean, default: false },
     paused: { type: Boolean, default: false },
-    feePaise: { type: Number, default: 3000 }, // ₹30
-    freeAbovePaise: { type: Number, default: 50000 }, // ₹500
-    minOrderPaise: { type: Number, default: 10000 }, // ₹100
+    feePaise: { type: Number, default: 3000 },
+    freeAbovePaise: { type: Number, default: 50000 },
+    minOrderPaise: { type: Number, default: 10000 },
     radiusKm: { type: Number, default: 5 },
-    serviceablePincodes: { type: [String], default: ['302021', '302012', '302020'] },
+    serviceablePincodes: { type: [String], default: [] },
     slots: {
       type: [String],
       default: ['Morning (09:00 AM - 12:00 PM)', 'Evening (04:00 PM - 07:30 PM)']
@@ -64,7 +75,7 @@ const storeSettingsSchema = new mongoose.Schema({
     autoMatchProducts: { type: Boolean, default: true },
     autoCategorize: { type: Boolean, default: true },
     autoDetectDuplicates: { type: Boolean, default: true },
-    autoUpdateStock: { type: Boolean, default: false }, // Safe default: require review unless toggled ON
+    autoUpdateStock: { type: Boolean, default: false },
     autoCalculateSellingPrice: { type: Boolean, default: true },
     autoSyncPrices: { type: Boolean, default: false },
     autoLowStockAlerts: { type: Boolean, default: true },

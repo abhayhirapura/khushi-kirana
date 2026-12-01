@@ -5,12 +5,13 @@ import { useCart } from '../context/CartContext.jsx';
 import { useStore } from '../context/StoreContext.jsx';
 import { useAuth } from '../context/AuthContext.jsx';
 import ProductCard from '../components/ProductCard.jsx';
-import { ArrowLeft, Star, ShoppingBasket, ShieldCheck } from 'lucide-react';
+import { ArrowLeft, Star, ShoppingBasket, ShieldCheck, MessageCircle, Phone } from 'lucide-react';
+import { BUSINESS_CONTACT, buildTelUrl, buildWhatsAppUrl } from '@khushi/shared';
 
 const ProductDetail = () => {
   const { id } = useParams();
   const { addToCart } = useCart();
-  const { addRecentlyViewed, strings, lang } = useStore();
+  const { addRecentlyViewed, strings, lang, storeConfig } = useStore();
   const { user } = useAuth();
 
   const [product, setProduct] = useState(null);
@@ -177,6 +178,26 @@ const ProductDetail = () => {
           <div className="p-3 rounded-xl bg-emerald-50 dark:bg-slate-800 text-xs font-semibold text-emerald-900 dark:text-emerald-200 flex items-center gap-2">
             <ShieldCheck className="w-4 h-4 shrink-0" />
             <span>{product.storageInstructions}</span>
+          </div>
+
+          <div className="flex flex-wrap gap-2 pt-1">
+            <a
+              href={buildWhatsAppUrl(
+                storeConfig?.whatsappNumber || BUSINESS_CONTACT.whatsappNumber,
+                `Namaste ${storeConfig?.storeName || 'Khushi Kirana'}, mujhe "${product.name}"${activeVariant ? ` (${activeVariant.label})` : ''} ke baare mein jaankari chahiye.`
+              )}
+              target="_blank"
+              rel="noreferrer"
+              className="flex-1 min-h-[44px] px-4 rounded-xl bg-green-600 hover:bg-green-700 text-white font-bold text-sm flex items-center justify-center gap-2"
+            >
+              <MessageCircle className="w-4 h-4" /> Ask on WhatsApp
+            </a>
+            <a
+              href={buildTelUrl(storeConfig?.phone || BUSINESS_CONTACT.phone)}
+              className="min-h-[44px] px-4 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-800 font-bold text-sm flex items-center justify-center gap-2"
+            >
+              <Phone className="w-4 h-4" /> {strings.callShopkeeper}
+            </a>
           </div>
         </div>
       </div>

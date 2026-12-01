@@ -5,6 +5,7 @@ import { ThemeProvider } from './context/ThemeContext.jsx';
 import { AuthProvider, useAuth } from './context/AuthContext.jsx';
 import { CartProvider, useCart } from './context/CartContext.jsx';
 import { StoreProvider, useStore } from './context/StoreContext.jsx';
+import { BUSINESS_CONTACT, buildTelUrl } from '@khushi/shared';
 
 import Navbar from './components/Navbar.jsx';
 import Footer from './components/Footer.jsx';
@@ -64,7 +65,7 @@ function MobileBottomNav({ onOpenAssistant }) {
           <span className="truncate max-w-[64px]">{strings.myOrders}</span>
         </Link>
         <a
-          href={`tel:${(storeConfig?.phone || '+919876543210').replace(/\s+/g, '')}`}
+          href={buildTelUrl(storeConfig?.phone || BUSINESS_CONTACT.phone)}
           className="flex flex-col items-center justify-center gap-0.5 text-emerald-700"
         >
           <Phone className="w-5 h-5" />

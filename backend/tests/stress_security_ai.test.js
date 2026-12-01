@@ -407,4 +407,129 @@ describe('Catalog Quality, AI/OCR Formats, Pricing Stress (1,000+ Variants) & Se
     expect(scanRes.body.rawExtractedText?.length).toBeGreaterThan(20);
     expect(scanRes.body.items?.length).toBeGreaterThanOrEqual(1);
   }, 30000);
+
+  it('verifies DB-driven contact settings (+91 9329341756), live store address sync, and customer village/GPS address CRUD', async () => {
+    // 1. Public store-config exposes +91 9329341756 & unconfigured address cleanly
+    const pubBefore = await request(app).get('/api/orders/store-config');
+    expect(pubBefore.status).toBe(200);
+    expect(pubBefore.body.phone).toBe('+91 9329341756');
+    expect(pubBefore.body.whatsappNumber).toBe('+91 9329341756');
+    expect(pubBefore.body.customerSupportPhone).toBe('+91 9329341756');
+    expect(pubBefore.body.addressConfigured).toBe(false);
+
+    // 2. Owner updates complete shop address, hours, weekly holiday & pickup instructions
+    const updRes = await request(app)
+      .put('/api/admin/settings')
+      .set('Authorization', `Bearer ${ownerToken}`)
+      .send({
+        storeName: 'Khushi Kirana Store',
+        ownerName: 'Arjun Rajawat',
+        phone: '+91 9329341756',
+        whatsappNumber: '+91 9329341756',
+        customerSupportPhone: '+91 9329341756',
+        address: {
+          street: 'Main Bazaar Road',
+          villageOrTown: 'Berasia',
+          district: 'Bhopal',
+          state: 'Madhya Pradesh',
+          pincode: '463106',
+          landmark: 'Near Bus Stand',
+          googleMapsUrl: 'https://maps.google.com/?q=23.6333,77.4333'
+        },
+        openingHours: {
+          openTime: '07:30',
+          closeTime: '21:00',
+          weeklyHoliday: 'Tuesday Afternoon'
+        },
+        pickupConfig: {
+          instructions: 'Counter #1 par Pickup OTP dikhayein'
+        }
+      });
+    expect(updRes.status).toBe(200);
+
+    const pubAfter = await request(app).get('/api/orders/store-config');
+    expect(pubAfter.status).toBe(200);
+    expect(pubAfter.body.addressConfigured).toBe(true);
+    expect(pubAfter.body.address.villageOrTown).toBe('Berasia');
+    expect(pubAfter.body.address.pincode).toBe('463106');
+    expect(pubAfter.body.mapsUrl).toContain('maps.google.com');
+    expect(pubAfter.body.openingHours.weeklyHoliday).toBe('Tuesday Afternoon');
+    expect(pubAfter.body.pickupConfig.instructions).toContain('Pickup OTP');
+
+    // 3. Customer address CRUD (village without street + GPS coordinates + edit + set default + PIN validation)
+    const badPinRes = await request(app)
+      .post('/api/auth/addresses')
+      .set('Authorization', `Bearer ${customerToken}`)
+      .send({
+        label: 'Home',
+        recipientName: 'Sita Devi',
+        phone: '9826012345',
+        village: 'Pipaliya',
+        district: 'Bhopal',
+        state: 'Madhya Pradesh',
+        zipCode: '123'
+      });
+    expect(badPinRes.status).toBe(400);
+
+    const addRes = await request(app)
+      .post('/api/auth/addresses')
+      .set('Authorization', `Bearer ${customerToken}`)
+      .send({
+        label: 'Home',
+        recipientName: 'Sita Devi',
+        phone: '9826012345',
+        alternatePhone: '9826054321',
+        village: 'Pipaliya',
+        mohalla: 'Mandir Mohalla',
+        landmark: 'Near Primary School',
+        postOffice: 'Berasia',
+        tehsil: 'Berasia',
+        district: 'Bhopal',
+        state: 'Madhya Pradesh',
+        zipCode: '463106',
+        latitude: 23.6355,
+        longitude: 77.4388,
+        locationSource: 'gps',
+        deliveryInstructions: 'Call before arrival'
+      });
+    expect(addRes.status).toBe(201);
+    expect(addRes.body.length).toBeGreaterThanOrEqual(1);
+    const createdAddr = addRes.body[addRes.body.length - 1];
+    expect(createdAddr.village).toBe('Pipaliya');
+    expect(createdAddr.locationSource).toBe('gps');
+
+    const addSecond = await request(app)
+      .post('/api/auth/addresses')
+      .set('Authorization', `Bearer ${customerToken}`)
+      .send({
+        label: 'Shop',
+        recipientName: 'Sita Devi',
+        phone: '9826012345',
+        village: 'Berasia',
+        district: 'Bhopal',
+        state: 'Madhya Pradesh',
+        zipCode: '463106'
+      });
+    expect(addSecond.status).toBe(201);
+    const secondId = addSecond.body[addSecond.body.length - 1]._id;
+
+    const editRes = await request(app)
+      .put(`/api/auth/addresses/${createdAddr._id}`)
+      .set('Authorization', `Bearer ${customerToken}`)
+      .send({ landmark: 'Opposite Panchayat Bhavan' });
+    expect(editRes.status).toBe(200);
+    expect(editRes.body.find((a) => a._id === createdAddr._id).landmark).toBe('Opposite Panchayat Bhavan');
+
+    const defRes = await request(app)
+      .patch(`/api/auth/addresses/${secondId}/default`)
+      .set('Authorization', `Bearer ${customerToken}`);
+    expect(defRes.status).toBe(200);
+    expect(defRes.body.find((a) => a._id === secondId).isDefault).toBe(true);
+
+    const delRes = await request(app)
+      .delete(`/api/auth/addresses/${secondId}`)
+      .set('Authorization', `Bearer ${customerToken}`);
+    expect(delRes.status).toBe(200);
+    expect(delRes.body.some((a) => a._id === secondId)).toBe(false);
+  });
 });

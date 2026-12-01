@@ -7,9 +7,11 @@ import InvoiceScannerPanel from './components/InvoiceScannerPanel.jsx';
 import ProductsInventoryPanel from './components/ProductsInventoryPanel.jsx';
 import { KhataPanel, CrmPanel, AccountingAndPricingPanel, AiBusinessAssistantPanel } from './components/BusinessPanels.jsx';
 import AdvancedOpsPanel from './components/AdvancedOpsPanel.jsx';
+import StoreSettingsPanel from './components/StoreSettingsPanel.jsx';
+import { isStoreAddressConfigured } from '@khushi/shared';
 import {
   ShoppingBag, Plus, FileScan, Receipt, IndianRupee,
-  BookOpen, Bot, Truck, LogOut, ShieldCheck, Sliders, Globe
+  BookOpen, Bot, Truck, LogOut, ShieldCheck, Sliders, Globe, Store
 } from 'lucide-react';
 
 const ADMIN_LABELS = {
@@ -22,6 +24,7 @@ const ADMIN_LABELS = {
     accounting: 'आज की बिक्री',
     khata: 'ग्राहकों का हिसाब',
     assistant: 'बोलकर काम करें (AI)',
+    storeSettings: 'दुकान सेटिंग्स',
     delivery: 'होम डिलीवरी'
   },
   en: {
@@ -33,6 +36,7 @@ const ADMIN_LABELS = {
     accounting: "Today's Sales",
     khata: 'Digital Khata',
     assistant: 'AI Assistant',
+    storeSettings: 'Store Settings',
     delivery: 'Home Delivery'
   },
   'hi-Latn': {
@@ -44,6 +48,7 @@ const ADMIN_LABELS = {
     accounting: 'Aaj Ki Bikri',
     khata: 'Grahak Khata',
     assistant: 'Bolkar Kaam (AI)',
+    storeSettings: 'Dukaan Settings',
     delivery: 'Home Delivery'
   },
   gu: {
@@ -55,6 +60,7 @@ const ADMIN_LABELS = {
     accounting: 'આજનું વેચાણ',
     khata: 'ગ્રાહક ખાતું',
     assistant: 'બોલીને કામ કરો (AI)',
+    storeSettings: 'દુકાન સેટિંગ્સ',
     delivery: 'હોમ ડિલિવરી'
   }
 };
@@ -199,6 +205,7 @@ export default function App() {
     { id: 'pos', label: t.pos, icon: Receipt },
     { id: 'accounting', label: t.accounting, count: `₹${((stats?.cards?.todaySalesPaise || 0) / 100).toFixed(0)}`, icon: IndianRupee },
     { id: 'khata', label: t.khata, count: `₹${((stats?.cards?.totalKhataOutstandingPaise || 0) / 100).toFixed(0)}`, icon: BookOpen },
+    { id: 'store-settings', label: t.storeSettings, count: stats?.storeSettings && !isStoreAddressConfigured(stats.storeSettings.address) ? 'Setup' : null, icon: Store },
     { id: 'assistant', label: t.assistant, icon: Bot }
   ];
 
@@ -256,7 +263,7 @@ export default function App() {
 
       <main className="max-w-7xl mx-auto px-4 sm:px-6 py-6 space-y-6">
         {/* Big Simple Mode Navigation Tiles */}
-        <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-7 gap-3">
+        <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-8 gap-3">
           {simpleTiles.map((tile) => (
             <button
               key={tile.id}
@@ -296,6 +303,7 @@ export default function App() {
         {activeTab === 'crm' && <CrmPanel customers={customers} onRefresh={refreshAll} />}
         {activeTab === 'accounting' && <AccountingAndPricingPanel report={accountingReport} priceHistory={priceHistory} onRefresh={refreshAll} />}
         {activeTab === 'ops' && <AdvancedOpsPanel settings={stats?.storeSettings} products={products} onRefresh={refreshAll} />}
+        {activeTab === 'store-settings' && <StoreSettingsPanel settings={stats?.storeSettings} onRefresh={refreshAll} />}
         {activeTab === 'assistant' && <AiBusinessAssistantPanel settings={stats?.storeSettings} onRefresh={refreshAll} />}
       </main>
     </div>

@@ -5,7 +5,8 @@ import { useCart } from '../context/CartContext.jsx';
 import { useStore } from '../context/StoreContext.jsx';
 import API from '../services/api.js';
 import ProductCard from '../components/ProductCard.jsx';
-import { History, MapPin, Heart, BookOpen, RefreshCw, Plus, Trash2 } from 'lucide-react';
+import AddressForm, { EMPTY_ADDRESS_DRAFT } from '../components/AddressForm.jsx';
+import { History, MapPin, Heart, BookOpen, RefreshCw, Plus, Trash2, Edit2, Star, Phone, LocateFixed } from 'lucide-react';
 
 const Profile = () => {
   const { user, refreshProfile } = useAuth();
@@ -19,11 +20,14 @@ const Profile = () => {
   const [orders, setOrders] = useState([]);
   const [khata, setKhata] = useState(null);
 
-  const [village, setVillage] = useState('');
-  const [mohalla, setMohalla] = useState('');
-  const [street, setStreet] = useState('');
-  const [landmark, setLandmark] = useState('');
-  const [zipCode, setZipCode] = useState('302021');
+  const [editingAddressId, setEditingAddressId] = useState(null);
+  const [addressDraft, setAddressDraft] = useState(() => ({
+    ...EMPTY_ADDRESS_DRAFT,
+    recipientName: user?.name || '',
+    phone: user?.phone || ''
+  }));
+  const [addressMsg, setAddressMsg] = useState('');
+  const [savingAddr, setSavingAddr] = useState(false);
 
   useEffect(() => {
     setTab(new URLSearchParams(location.search).get('tab') || 'orders');
@@ -31,6 +35,11 @@ const Profile = () => {
 
   useEffect(() => {
     if (!user) return;
+    setAddressDraft((prev) => ({
+      ...prev,
+      recipientName: prev.recipientName || user.name || '',
+      phone: prev.phone || user.phone || ''
+    }));
     API.get('/orders/myorders').then(({ data }) => setOrders(data || [])).catch(() => {});
     API.get('/products/khata/me').then(({ data }) => setKhata(data)).catch(() => {});
   }, [user]);
@@ -48,18 +57,57 @@ const Profile = () => {
     navigate('/cart');
   };
 
-  const handleAddAddress = async (e) => {
+  const resetAddressForm = () => {
+    setEditingAddressId(null);
+    setAddressDraft({
+      ...EMPTY_ADDRESS_DRAFT,
+      recipientName: user?.name || '',
+      phone: user?.phone || ''
+    });
+  };
+
+  const handleSaveAddress = async (e) => {
     e.preventDefault();
-    await API.post('/auth/addresses', { village, mohalla, street, landmark, zipCode, city: 'Jaipur', district: 'Jaipur', state: 'Rajasthan' });
-    setVillage('');
-    setMohalla('');
-    setStreet('');
-    setLandmark('');
+    setAddressMsg('');
+    setSavingAddr(true);
+    try {
+      const payload = {
+        ...addressDraft,
+        city: addressDraft.city || addressDraft.village || addressDraft.district
+      };
+      if (editingAddressId) {
+        await API.put(`/auth/addresses/${editingAddressId}`, payload);
+        setAddressMsg('Address updated successfully.');
+      } else {
+        await API.post('/auth/addresses', payload);
+        setAddressMsg('New address saved.');
+      }
+      resetAddressForm();
+      await refreshProfile();
+    } catch (err) {
+      setAddressMsg(err.response?.data?.message || 'Could not save address');
+    } finally {
+      setSavingAddr(false);
+    }
+  };
+
+  const handleEditAddress = (addr) => {
+    setEditingAddressId(addr._id);
+    setAddressMsg('');
+    setAddressDraft({
+      ...EMPTY_ADDRESS_DRAFT,
+      ...addr
+    });
+  };
+
+  const handleSetDefaultAddress = async (addrId) => {
+    await API.patch(`/auth/addresses/${addrId}/default`);
     await refreshProfile();
   };
 
   const handleDeleteAddress = async (addrId) => {
     await API.delete(`/auth/addresses/${addrId}`);
+    if (editingAddressId === addrId) resetAddressForm();
     await refreshProfile();
   };
 
@@ -90,7 +138,7 @@ const Profile = () => {
       <div className="flex flex-wrap gap-2">
         {[
           { id: 'orders', label: strings.myOrders, icon: History },
-          { id: 'addresses', label: 'Saved Addresses', icon: MapPin },
+          { id: 'addresses', label: strings.myAddress || 'Saved Addresses', icon: MapPin },
           { id: 'wishlist', label: 'Wishlist', icon: Heart },
           { id: 'khata', label: 'Digital Khata', icon: BookOpen }
         ].map((t) => (
@@ -143,28 +191,105 @@ const Profile = () => {
       )}
 
       {tab === 'addresses' && (
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-          <form onSubmit={handleAddAddress} className="bg-white p-5 rounded-2xl border-2 border-emerald-100 space-y-3">
-            <h2 className="font-black text-lg flex items-center gap-2"><Plus className="w-5 h-5 text-emerald-600" /> Add Village / Mohalla Address</h2>
-            <input type="text" placeholder="Village / गांव" value={village} onChange={(e) => setVillage(e.target.value)} className="w-full min-h-[44px] px-3 rounded-xl border" />
-            <input type="text" placeholder="Mohalla / Ward" value={mohalla} onChange={(e) => setMohalla(e.target.value)} className="w-full min-h-[44px] px-3 rounded-xl border" />
-            <input type="text" required placeholder="House / Street" value={street} onChange={(e) => setStreet(e.target.value)} className="w-full min-h-[44px] px-3 rounded-xl border" />
-            <input type="text" placeholder="Landmark" value={landmark} onChange={(e) => setLandmark(e.target.value)} className="w-full min-h-[44px] px-3 rounded-xl border" />
-            <input type="text" required placeholder="Pincode" value={zipCode} onChange={(e) => setZipCode(e.target.value)} className="w-full min-h-[44px] px-3 rounded-xl border" />
-            <button type="submit" className="w-full min-h-[48px] rounded-xl bg-emerald-600 text-white font-black">Save Address</button>
-          </form>
-
-          <div className="space-y-3">
-            {(user.addresses || []).map((a) => (
-              <div key={a._id} className="bg-white p-4 rounded-2xl border-2 border-emerald-100 flex justify-between items-start">
-                <div>
-                  <span className="text-xs font-black bg-emerald-100 text-emerald-800 px-2 py-0.5 rounded">{a.label}</span>
-                  <p className="font-bold mt-1">{[a.village, a.mohalla, a.street, a.landmark].filter(Boolean).join(', ')}</p>
-                  <p className="text-xs text-slate-500">{a.city}, {a.state} - {a.zipCode}</p>
-                </div>
-                <button type="button" onClick={() => handleDeleteAddress(a._id)} className="p-2 text-red-600"><Trash2 className="w-4 h-4" /></button>
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
+          <div className="lg:col-span-7 bg-white dark:bg-slate-900 p-5 rounded-2xl border-2 border-emerald-100 space-y-3">
+            <h2 className="font-black text-lg flex items-center gap-2">
+              <Plus className="w-5 h-5 text-emerald-600" />
+              {editingAddressId ? strings.changeAddress : strings.addNewAddress}
+            </h2>
+            {addressMsg && (
+              <div className="p-2.5 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs font-bold">
+                {addressMsg}
               </div>
-            ))}
+            )}
+            <AddressForm
+              value={addressDraft}
+              onChange={setAddressDraft}
+              onSubmit={handleSaveAddress}
+              onCancel={editingAddressId ? resetAddressForm : null}
+              submitLabel={editingAddressId ? 'Update Address' : 'Save Address'}
+              strings={strings}
+              submitting={savingAddr}
+            />
+          </div>
+
+          <div className="lg:col-span-5 space-y-3">
+            <h3 className="font-black text-base text-slate-700">{strings.myAddress} ({user.addresses?.length || 0})</h3>
+            {(user.addresses || []).length === 0 ? (
+              <p className="p-4 rounded-2xl bg-white border font-semibold text-sm text-slate-500">
+                No saved delivery addresses yet. Add your village/town address using the form.
+              </p>
+            ) : (
+              (user.addresses || []).map((a) => (
+                <div
+                  key={a._id}
+                  className={`bg-white dark:bg-slate-900 p-4 rounded-2xl border-2 space-y-2 ${
+                    a.isDefault ? 'border-emerald-500' : 'border-emerald-100'
+                  }`}
+                >
+                  <div className="flex justify-between items-start gap-2">
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <span className="text-xs font-black bg-emerald-100 text-emerald-800 px-2.5 py-0.5 rounded-lg">{a.label}</span>
+                      {a.isDefault && (
+                        <span className="text-[11px] font-black bg-emerald-600 text-white px-2 py-0.5 rounded-lg inline-flex items-center gap-1">
+                          <Star className="w-3 h-3 fill-current" /> Default
+                        </span>
+                      )}
+                      {a.locationSource === 'gps' && (
+                        <span className="text-[11px] font-bold bg-sky-50 text-sky-700 px-2 py-0.5 rounded-lg inline-flex items-center gap-1">
+                          <LocateFixed className="w-3 h-3" /> GPS
+                        </span>
+                      )}
+                    </div>
+                    <div className="flex items-center gap-1">
+                      <button
+                        type="button"
+                        onClick={() => handleEditAddress(a)}
+                        aria-label="Edit Address"
+                        className="p-2 text-emerald-700 hover:bg-emerald-50 rounded-lg"
+                      >
+                        <Edit2 className="w-4 h-4" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleDeleteAddress(a._id)}
+                        aria-label="Delete Address"
+                        className="p-2 text-red-600 hover:bg-red-50 rounded-lg"
+                      >
+                        <Trash2 className="w-4 h-4" />
+                      </button>
+                    </div>
+                  </div>
+                  <div className="text-sm font-black">{a.recipientName || user.name}</div>
+                  <div className="text-xs font-bold text-slate-600 flex items-center gap-1">
+                    <Phone className="w-3.5 h-3.5 text-emerald-600" />
+                    {a.phone || user.phone}
+                    {a.alternatePhone ? ` • Alt: ${a.alternatePhone}` : ''}
+                  </div>
+                  <p className="text-sm font-semibold text-slate-800 dark:text-slate-200">
+                    {[a.houseNumber, a.village, a.mohalla, a.street, a.landmark].filter(Boolean).join(', ')}
+                  </p>
+                  <p className="text-xs text-slate-500">
+                    {[a.postOffice && `PO: ${a.postOffice}`, a.tehsil && `Tehsil: ${a.tehsil}`, a.district, a.state]
+                      .filter(Boolean)
+                      .join(', ')}{' '}
+                    - <span className="font-black text-slate-700">{a.zipCode}</span>
+                  </p>
+                  {a.deliveryInstructions && (
+                    <p className="text-xs text-emerald-700 font-semibold">Note: {a.deliveryInstructions}</p>
+                  )}
+                  {!a.isDefault && (
+                    <button
+                      type="button"
+                      onClick={() => handleSetDefaultAddress(a._id)}
+                      className="text-xs font-black text-emerald-700 hover:underline pt-1"
+                    >
+                      Set as Default
+                    </button>
+                  )}
+                </div>
+              ))
+            )}
           </div>
         </div>
       )}

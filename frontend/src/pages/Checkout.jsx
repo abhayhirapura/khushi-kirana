@@ -4,7 +4,29 @@ import { useCart } from '../context/CartContext.jsx';
 import { useAuth } from '../context/AuthContext.jsx';
 import { useStore } from '../context/StoreContext.jsx';
 import API from '../services/api.js';
-import { Store, Truck, ShieldCheck, CreditCard, Banknote, BookOpen, CheckCircle2 } from 'lucide-react';
+import AddressForm, { EMPTY_ADDRESS_DRAFT } from '../components/AddressForm.jsx';
+import {
+  BUSINESS_CONTACT,
+  buildTelUrl,
+  buildWhatsAppUrl,
+  buildStoreMapsUrl,
+  formatStoreAddress,
+  isStoreAddressConfigured,
+  isValidIndianPhone
+} from '@khushi/shared';
+import {
+  Store,
+  Truck,
+  ShieldCheck,
+  CreditCard,
+  Banknote,
+  BookOpen,
+  CheckCircle2,
+  Navigation,
+  Phone,
+  MessageCircle,
+  MapPin
+} from 'lucide-react';
 
 const Checkout = () => {
   const { user, refreshProfile } = useAuth();
@@ -28,11 +50,12 @@ const Checkout = () => {
 
   // Address for optional delivery
   const [selectedAddressId, setSelectedAddressId] = useState('');
-  const [village, setVillage] = useState('');
-  const [mohalla, setMohalla] = useState('');
-  const [street, setStreet] = useState('');
-  const [landmark, setLandmark] = useState('');
-  const [zipCode, setZipCode] = useState('302021');
+  const [addressDraft, setAddressDraft] = useState(() => ({
+    ...EMPTY_ADDRESS_DRAFT,
+    recipientName: user?.name || '',
+    phone: user?.phone || ''
+  }));
+  const [saveAddressToProfile, setSaveAddressToProfile] = useState(true);
   const [deliverySlot, setDeliverySlot] = useState(deliverySlots[0] || '');
 
   const [paymentMethod, setPaymentMethod] = useState('pay_at_store');
@@ -48,6 +71,13 @@ const Checkout = () => {
     if (user?.addresses?.length) {
       const def = user.addresses.find((a) => a.isDefault) || user.addresses[0];
       setSelectedAddressId(def._id);
+    }
+    if (user) {
+      setAddressDraft((prev) => ({
+        ...prev,
+        recipientName: prev.recipientName || user.name || '',
+        phone: prev.phone || user.phone || ''
+      }));
     }
   }, [user]);
 
@@ -83,22 +113,46 @@ const Checkout = () => {
       let deliveryAddress = null;
       if (fulfillmentType === 'delivery') {
         const saved = user?.addresses?.find((a) => a._id === selectedAddressId);
-        deliveryAddress = saved || {
-          recipientName: user?.name || guestName,
-          phone: user?.phone || guestPhone,
-          village,
-          mohalla,
-          street: street || `${village} ${mohalla}`.trim(),
-          landmark,
-          city: 'Jaipur',
-          district: 'Jaipur',
-          state: 'Rajasthan',
-          zipCode
-        };
-        if (!deliveryAddress.street || !deliveryAddress.zipCode) {
-          setError('Please fill your delivery address and pincode.');
-          setLoading(false);
-          return;
+        if (saved) {
+          deliveryAddress = saved;
+        } else {
+          const recName = String(addressDraft.recipientName || user?.name || guestName || '').trim();
+          const recPhone = String(addressDraft.phone || user?.phone || guestPhone || '').trim();
+          if (!recName || !isValidIndianPhone(recPhone)) {
+            setError('Please enter recipient name and a valid 10-digit mobile number for delivery.');
+            setLoading(false);
+            return;
+          }
+          if (!String(addressDraft.village || addressDraft.mohalla || addressDraft.street || '').trim()) {
+            setError('Please enter your Village/Town, Mohalla, or Street for delivery.');
+            setLoading(false);
+            return;
+          }
+          if (!String(addressDraft.district || '').trim() || !String(addressDraft.state || '').trim()) {
+            setError('Please enter District and State for delivery.');
+            setLoading(false);
+            return;
+          }
+          if (!/^\d{6}$/.test(String(addressDraft.zipCode || '').trim())) {
+            setError('Please enter a valid 6-digit PIN code for delivery.');
+            setLoading(false);
+            return;
+          }
+          deliveryAddress = {
+            ...addressDraft,
+            recipientName: recName,
+            phone: recPhone,
+            city: addressDraft.city || addressDraft.village || addressDraft.district,
+            street: addressDraft.street || [addressDraft.village, addressDraft.mohalla].filter(Boolean).join(', ')
+          };
+          if (user && saveAddressToProfile) {
+            try {
+              await API.post('/auth/addresses', deliveryAddress);
+              await refreshProfile();
+            } catch {
+              // continue checkout even if profile save fails
+            }
+          }
         }
       }
 
@@ -342,9 +396,49 @@ const Checkout = () => {
                     </select>
                   </div>
                 </div>
-                <p className="text-xs font-semibold text-emerald-800 bg-emerald-50 p-2.5 rounded-xl">
-                  Store Hours: {storeConfig?.openingHours?.openTime || '07:00'} – {storeConfig?.openingHours?.closeTime || '21:30'} • Est. Express Ready: ~{storeConfig?.pickupConfig?.expressMinutes || 20} mins • {storeConfig?.address?.street || 'Heerapura Main Market'}
-                </p>
+                <div className="text-xs font-semibold text-emerald-900 bg-emerald-50 p-3 rounded-xl space-y-2 border border-emerald-200">
+                  <div>
+                    <strong>{strings.shopAddress}:</strong>{' '}
+                    {isStoreAddressConfigured(storeConfig?.address)
+                      ? formatStoreAddress(storeConfig?.address)
+                      : strings.addressNotConfiguredNotice}
+                  </div>
+                  <div>
+                    Store Hours: {storeConfig?.openingHours?.openTime || '07:00'} – {storeConfig?.openingHours?.closeTime || '21:30'} • Est. Express Ready: ~{storeConfig?.pickupConfig?.expressMinutes || 20} mins
+                  </div>
+                  {storeConfig?.pickupConfig?.instructions && (
+                    <div>Pickup Note: {storeConfig.pickupConfig.instructions}</div>
+                  )}
+                  <div className="flex flex-wrap gap-2 pt-1">
+                    {(storeConfig?.mapsUrl || buildStoreMapsUrl(storeConfig?.address)) && (
+                      <a
+                        href={storeConfig?.mapsUrl || buildStoreMapsUrl(storeConfig?.address)}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-white border border-emerald-300 text-emerald-800 font-bold"
+                      >
+                        <Navigation className="w-3.5 h-3.5" /> {strings.getDirections}
+                      </a>
+                    )}
+                    <a
+                      href={buildTelUrl(storeConfig?.phone || BUSINESS_CONTACT.phone)}
+                      className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-white border border-emerald-300 text-emerald-800 font-bold"
+                    >
+                      <Phone className="w-3.5 h-3.5" /> {strings.callShopkeeper}
+                    </a>
+                    <a
+                      href={buildWhatsAppUrl(
+                        storeConfig?.whatsappNumber || BUSINESS_CONTACT.whatsappNumber,
+                        `Namaste ${storeConfig?.storeName || 'Khushi Kirana'}, Store Pickup ke liye jaankari chahiye.`
+                      )}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-green-600 text-white font-bold"
+                    >
+                      <MessageCircle className="w-3.5 h-3.5" /> {strings.chatOnWhatsapp}
+                    </a>
+                  </div>
+                </div>
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
                   <input
                     type="text"
@@ -365,27 +459,59 @@ const Checkout = () => {
             ) : (
               <div className="space-y-3 pt-2">
                 {user?.addresses?.length > 0 && (
-                  <select
-                    value={selectedAddressId}
-                    onChange={(e) => setSelectedAddressId(e.target.value)}
-                    className="w-full min-h-[48px] px-3 rounded-xl border-2 border-emerald-200 font-bold"
-                  >
-                    {user.addresses.map((a) => (
-                      <option key={a._id} value={a._id}>
-                        {a.label}: {a.village ? `${a.village}, ` : ''}{a.street} ({a.zipCode})
-                      </option>
-                    ))}
-                    <option value="">+ Enter Different Village/Mohalla Address</option>
-                  </select>
+                  <div className="space-y-2">
+                    <span className="text-xs font-black uppercase text-slate-500 flex items-center gap-1">
+                      <MapPin className="w-3.5 h-3.5 text-emerald-600" /> {strings.myAddress}
+                    </span>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                      {user.addresses.map((a) => (
+                        <button
+                          key={a._id}
+                          type="button"
+                          onClick={() => setSelectedAddressId(a._id)}
+                          className={`p-3 rounded-xl border-2 text-left text-xs space-y-1 transition ${
+                            selectedAddressId === a._id
+                              ? 'border-emerald-600 bg-emerald-50/70'
+                              : 'border-slate-200 bg-white'
+                          }`}
+                        >
+                          <div className="font-black text-emerald-800">{a.label} — {a.recipientName || user.name}</div>
+                          <div className="font-semibold text-slate-700">
+                            {[a.houseNumber, a.village, a.mohalla, a.street, a.landmark].filter(Boolean).join(', ')}
+                          </div>
+                          <div className="text-slate-500">{a.district}, {a.state} - {a.zipCode}</div>
+                        </button>
+                      ))}
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setSelectedAddressId(selectedAddressId ? '' : (user.addresses[0]?._id || ''))}
+                      className="text-xs font-black text-emerald-700 underline"
+                    >
+                      {selectedAddressId ? `+ ${strings.addNewAddress}` : 'Use a Saved Address Instead'}
+                    </button>
+                  </div>
                 )}
 
                 {(!user?.addresses?.length || !selectedAddressId) && (
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                    <input type="text" placeholder="Village / गांव" value={village} onChange={(e) => setVillage(e.target.value)} className="min-h-[44px] px-3 rounded-xl border" />
-                    <input type="text" placeholder="Mohalla / Colony" value={mohalla} onChange={(e) => setMohalla(e.target.value)} className="min-h-[44px] px-3 rounded-xl border" />
-                    <input type="text" required placeholder="House / Street" value={street} onChange={(e) => setStreet(e.target.value)} className="min-h-[44px] px-3 rounded-xl border sm:col-span-2" />
-                    <input type="text" placeholder="Landmark" value={landmark} onChange={(e) => setLandmark(e.target.value)} className="min-h-[44px] px-3 rounded-xl border" />
-                    <input type="text" required placeholder="Pincode" value={zipCode} onChange={(e) => setZipCode(e.target.value)} className="min-h-[44px] px-3 rounded-xl border" />
+                  <div className="p-4 rounded-2xl border-2 border-emerald-100 bg-emerald-50/20 space-y-3">
+                    <AddressForm
+                      value={addressDraft}
+                      onChange={setAddressDraft}
+                      showFormTag={false}
+                      strings={strings}
+                    />
+                    {user && (
+                      <label className="inline-flex items-center gap-2 text-xs font-bold cursor-pointer">
+                        <input
+                          type="checkbox"
+                          checked={saveAddressToProfile}
+                          onChange={(e) => setSaveAddressToProfile(e.target.checked)}
+                          className="w-4 h-4 accent-emerald-600"
+                        />
+                        Save this address to my account for future orders
+                      </label>
+                    )}
                   </div>
                 )}
 

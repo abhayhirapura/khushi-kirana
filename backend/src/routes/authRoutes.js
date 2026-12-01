@@ -9,6 +9,7 @@ import {
   getUserAddresses,
   addAddress,
   updateAddress,
+  setDefaultAddress,
   deleteAddress,
   exportMyData,
   deleteMyAccount
@@ -34,6 +35,7 @@ router.route('/addresses')
 router.route('/addresses/:id')
   .put(protect, updateAddress)
   .delete(protect, deleteAddress);
+router.patch('/addresses/:id/default', protect, setDefaultAddress);
 
 router.get('/export-data', protect, exportMyData);
 router.delete('/account', protect, deleteMyAccount);
