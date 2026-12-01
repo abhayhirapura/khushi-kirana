@@ -8,7 +8,7 @@ import {
   isStoreAddressConfigured,
   isValidIndianPhone
 } from '@khushi/shared';
-import MobileAPI, { formatApiError } from '../services/api';
+import MobileAPI, { formatApiError, solveMobileChallenge } from '../services/api';
 import { useMobileStore } from '../context/MobileStoreContext';
 import MobileAddressForm, { AddressDraft, EMPTY_MOBILE_ADDRESS } from '../components/MobileAddressForm';
 
@@ -114,6 +114,7 @@ export default function CartCheckoutScreen({ navigation }: any) {
         return;
       }
 
+      const mobileChallenge = await solveMobileChallenge('checkout');
       const { data } = await MobileAPI.post('/orders', {
         orderItems: cart.map((c) => ({
           product: c.product._id,
@@ -124,6 +125,7 @@ export default function CartCheckoutScreen({ navigation }: any) {
         deliveryDetails,
         paymentMethod,
         source: 'mobile',
+        mobileChallenge,
         idempotencyKey: `mob_${Date.now()}`
       });
 

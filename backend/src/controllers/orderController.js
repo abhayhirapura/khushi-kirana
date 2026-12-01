@@ -190,6 +190,7 @@ export const createOrder = async (req, res) => {
       redeemLoyaltyPoints = 0,
       source = 'web',
       captchaToken = '',
+      mobileChallenge = null,
       idempotencyKey = null
     } = req.body;
 
@@ -216,7 +217,7 @@ export const createOrder = async (req, res) => {
       });
     }
 
-    await verifyAbuseProtection({ req, source, captchaToken, action: 'checkout' });
+    await verifyAbuseProtection({ req, source, captchaToken, mobileChallenge, action: 'checkout' });
 
     if (idempotencyKey) {
       const existing = await Order.findOne({ idempotencyKey, customer: req.user._id });

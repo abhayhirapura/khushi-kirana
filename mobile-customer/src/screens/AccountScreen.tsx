@@ -11,7 +11,7 @@ import {
   isStoreAddressConfigured,
   isValidIndianPhone
 } from '@khushi/shared';
-import MobileAPI, { formatApiError } from '../services/api';
+import MobileAPI, { formatApiError, solveMobileChallenge } from '../services/api';
 import { useMobileStore } from '../context/MobileStoreContext';
 import MobileAddressForm, { AddressDraft, EMPTY_MOBILE_ADDRESS } from '../components/MobileAddressForm';
 
@@ -146,13 +146,15 @@ export default function AccountScreen({ navigation }: any) {
     }
     setAuthBusy(true);
     try {
+      const mobileChallenge = await solveMobileChallenge('register');
       const { data } = await MobileAPI.post('/auth/register', {
         name: name.trim(),
         email: cleanEmail,
         ...(cleanPhone.length === 10 ? { phone: cleanPhone } : {}),
         password,
         preferredLanguage: lang,
-        source: 'mobile'
+        source: 'mobile',
+        mobileChallenge
       });
       await setUserSession(data);
       setPassword('');
@@ -177,7 +179,8 @@ export default function AccountScreen({ navigation }: any) {
     }
     setAuthBusy(true);
     try {
-      await MobileAPI.post('/auth/email/send-verification', { email: dest, source: 'mobile' });
+      const mobileChallenge = await solveMobileChallenge('send_email_verification');
+      await MobileAPI.post('/auth/email/send-verification', { email: dest, source: 'mobile', mobileChallenge });
       Alert.alert('Sent', `Verification code sent to ${dest}.`);
     } catch (err: any) {
       Alert.alert('Email Error', formatApiError(err, 'Could not send verification code'));
@@ -214,7 +217,8 @@ export default function AccountScreen({ navigation }: any) {
     }
     setAuthBusy(true);
     try {
-      await MobileAPI.post('/auth/password/forgot', { email: dest, source: 'mobile' });
+      const mobileChallenge = await solveMobileChallenge('forgot_password');
+      await MobileAPI.post('/auth/password/forgot', { email: dest, source: 'mobile', mobileChallenge });
       setResetSent(true);
       Alert.alert('Check Email', 'If the email is registered, a 6-digit reset code has been sent.');
     } catch (err: any) {

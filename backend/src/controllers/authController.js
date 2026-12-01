@@ -7,7 +7,19 @@ import { recordAudit } from '../services/auditService.js';
 import { dispatchOtpSms, getSmsProviderStatus, isOtpLoginAllowed } from '../services/smsProviderAdapter.js';
 import { dispatchAuthEmail, getEmailProviderStatus } from '../services/emailProviderAdapter.js';
 import { verifyGoogleIdentityToken } from '../services/googleAuthService.js';
-import { verifyAbuseProtection } from '../services/captchaService.js';
+import { issueMobileClientChallenge, verifyAbuseProtection } from '../services/captchaService.js';
+
+export const requestClientChallenge = async (req, res) => {
+  try {
+    const challenge = await issueMobileClientChallenge({
+      action: req.body?.action || 'checkout',
+      req
+    });
+    res.json(challenge);
+  } catch (error) {
+    res.status(error.statusCode || 500).json({ message: error.message });
+  }
+};
 
 function sanitizeCustomerUser(user, token = null) {
   const isEmailVerified = Boolean(user.isEmailVerified);
@@ -50,7 +62,7 @@ function safeEqualHash(a, b) {
 
 export const registerCustomer = async (req, res) => {
   try {
-    const { name, email, phone, password, preferredLanguage, referralCode, captchaToken, source = 'web' } = req.body;
+    const { name, email, phone, password, preferredLanguage, referralCode, captchaToken, mobileChallenge, source = 'web' } = req.body;
     const cleanEmail = email ? String(email).trim().toLowerCase() : '';
     const cleanPhone = phone ? String(phone).replace(/\D/g, '').slice(-10) : '';
 
@@ -67,7 +79,7 @@ export const registerCustomer = async (req, res) => {
       return res.status(400).json({ message: 'Password (minimum 6 characters) is required' });
     }
 
-    await verifyAbuseProtection({ req, source, captchaToken, action: 'register' });
+    await verifyAbuseProtection({ req, source, captchaToken, mobileChallenge, action: 'register' });
 
     const orFilters = [];
     if (cleanEmail) orFilters.push({ email: cleanEmail });
@@ -165,6 +177,7 @@ export const sendEmailVerificationCode = async (req, res) => {
       req,
       source: req.body?.source || 'web',
       captchaToken: req.body?.captchaToken,
+      mobileChallenge: req.body?.mobileChallenge,
       action: 'send_email_verification'
     });
 
@@ -277,6 +290,7 @@ export const requestCustomerPasswordReset = async (req, res) => {
       req,
       source: req.body?.source || 'web',
       captchaToken: req.body?.captchaToken,
+      mobileChallenge: req.body?.mobileChallenge,
       action: 'forgot_password'
     });
 

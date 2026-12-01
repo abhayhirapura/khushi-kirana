@@ -3,6 +3,7 @@ import {
   registerCustomer,
   loginCustomer,
   googleCustomerAuth,
+  requestClientChallenge,
   sendEmailVerificationCode,
   verifyCustomerEmail,
   requestCustomerPasswordReset,
@@ -45,6 +46,14 @@ const otpPersistLimit = createPersistentRateLimiter({
   message: 'Too many verification code requests. Please wait 15 minutes.'
 });
 
+const challengePersistLimit = createPersistentRateLimiter({
+  keyPrefix: 'mob_challenge',
+  windowMs: 15 * 60 * 1000,
+  max: 15,
+  message: 'Too many verification challenges from this network. Please wait 15 minutes.'
+});
+
+router.post('/client-challenge', authRateLimiter, challengePersistLimit, requestClientChallenge);
 router.post('/register', authRateLimiter, registerPersistLimit, registerCustomer);
 router.post('/login', authRateLimiter, loginPersistLimit, loginCustomer);
 router.post('/google', authRateLimiter, loginPersistLimit, googleCustomerAuth);

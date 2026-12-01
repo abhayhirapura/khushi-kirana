@@ -472,4 +472,106 @@ describe('Commercial Authentication & Order Security Upgrade', () => {
       .set('Authorization', `Bearer ${buyerToken}`);
     expect(oldTokenStillRevoked.status).toBe(401);
   }, 15000);
+
+  it('5. Rejects spoofed X-Khushi-App-Client mobile headers and enforces single-use cryptographic challenges', async () => {
+    setTurnstileVerifierForTests(null);
+    const prevEnv = config.nodeEnv;
+    config.nodeEnv = 'production';
+    try {
+      // Spoofed static header without cryptographic challenge MUST fail closed with 403
+      const spoofedReg = await request(app)
+        .post('/api/v1/auth/register')
+        .set('X-Khushi-App-Client', 'com.khushikirana.customer')
+        .send({
+          name: 'Spoof Bot',
+          email: 'spoof.bot@example.com',
+          password: 'Password#1234',
+          source: 'mobile'
+        });
+      expect(spoofedReg.status).toBe(403);
+
+      // Browser Origin cannot request a mobile challenge (403)
+      const webOriginChallenge = await request(app)
+        .post('/api/v1/auth/client-challenge')
+        .set('Origin', config.customerOrigins[0])
+        .send({ action: 'checkout' });
+      expect(webOriginChallenge.status).toBe(403);
+
+      // Genuine mobile challenge issued for 'checkout'
+      const chalRes = await request(app)
+        .post('/api/v1/auth/client-challenge')
+        .send({ action: 'checkout' });
+      expect(chalRes.status).toBe(200);
+      const { challengeToken, nonce, prefix } = chalRes.body;
+
+      let solution = '0';
+      for (let i = 0; i < 200000; i++) {
+        const candidate = String(i);
+        const h = crypto.createHash('sha256').update(`${nonce}:checkout:${candidate}`).digest('hex');
+        if (h.startsWith(prefix || '000')) {
+          solution = candidate;
+          break;
+        }
+      }
+
+      // Fresh Google customer creates verified session to test authenticated checkout challenge
+      setGoogleVerifierForTests(() => ({
+        sub: 'google_sub_mobile_chal',
+        email: 'mobile.chal@gmail.com',
+        name: 'Mobile Buyer',
+        email_verified: true,
+        iss: 'https://accounts.google.com',
+        exp: Math.floor(Date.now() / 1000) + 3600
+      }));
+      const gLogin = await request(app).post('/api/v1/auth/google').send({ idToken: 'tok_mobile_chal_1234567890' });
+      const mobToken = gLogin.body.token;
+
+      // Action mismatch fails (register endpoint using checkout challenge -> 403)
+      const actionMismatch = await request(app)
+        .post('/api/v1/auth/register')
+        .send({
+          name: 'Mismatch Test',
+          email: 'mismatch@example.com',
+          password: 'Password#1234',
+          source: 'mobile',
+          mobileChallenge: { challengeToken, solution }
+        });
+      expect(actionMismatch.status).toBe(403);
+
+      // Spoofed header on mobile checkout without challenge fails (403)
+      const spoofedOrder = await request(app)
+        .post('/api/v1/orders')
+        .set('Authorization', `Bearer ${mobToken}`)
+        .set('X-Khushi-App-Client', 'com.khushikirana.customer')
+        .send({ orderItems: [{ product: productId, quantity: 1 }], fulfillmentType: 'pickup', source: 'mobile' });
+      expect(spoofedOrder.status).toBe(403);
+
+      // Genuine action-bound solved challenge succeeds (201)
+      const validOrder = await request(app)
+        .post('/api/v1/orders')
+        .set('Authorization', `Bearer ${mobToken}`)
+        .set('X-Khushi-App-Client', 'com.khushikirana.customer')
+        .send({
+          orderItems: [{ product: productId, quantity: 1 }],
+          fulfillmentType: 'pickup',
+          source: 'mobile',
+          mobileChallenge: { challengeToken, solution }
+        });
+      expect(validOrder.status).toBe(201);
+
+      // Replaying same solved challenge fails atomically (403)
+      const replayOrder = await request(app)
+        .post('/api/v1/orders')
+        .set('Authorization', `Bearer ${mobToken}`)
+        .send({
+          orderItems: [{ product: productId, quantity: 2 }],
+          fulfillmentType: 'pickup',
+          source: 'mobile',
+          mobileChallenge: { challengeToken, solution }
+        });
+      expect(replayOrder.status).toBe(403);
+    } finally {
+      config.nodeEnv = prevEnv;
+    }
+  }, 15000);
 });

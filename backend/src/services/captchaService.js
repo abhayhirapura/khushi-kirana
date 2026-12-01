@@ -1,4 +1,137 @@
+import crypto from 'crypto';
 import { config } from '../config/env.js';
+import RateLimitBucket from '../models/RateLimitBucket.js';
+
+const ALLOWED_CHALLENGE_ACTIONS = new Set([
+  'register',
+  'send_email_verification',
+  'forgot_password',
+  'checkout'
+]);
+
+function getChallengeHmacSecret() {
+  return String(process.env.MOBILE_CHALLENGE_SECRET || config.jwtSecret || '').trim();
+}
+
+function signChallengePayload(encodedPayload) {
+  return crypto
+    .createHmac('sha256', getChallengeHmacSecret())
+    .update(encodedPayload)
+    .digest('hex');
+}
+
+/**
+ * Issue a short-lived (2-minute), single-use cryptographic PoW challenge for native mobile requests.
+ * Stored atomically in MongoDB so nonces can never be replayed, and bound to a specific action.
+ */
+export async function issueMobileClientChallenge({ action = 'checkout', req }) {
+  const cleanAction = String(action || '').trim();
+  if (!ALLOWED_CHALLENGE_ACTIONS.has(cleanAction)) {
+    throw Object.assign(new Error('Unsupported challenge action'), { statusCode: 400 });
+  }
+  if (req?.headers?.origin) {
+    throw Object.assign(
+      new Error('Browser origins must use web verification instead of mobile challenge'),
+      { statusCode: 403 }
+    );
+  }
+  if (!getChallengeHmacSecret()) {
+    throw Object.assign(new Error('Challenge signing secret missing'), { statusCode: 503 });
+  }
+
+  const nonce = crypto.randomBytes(16).toString('hex');
+  const prefix = '000';
+  const expiresAt = new Date(Date.now() + 120 * 1000);
+
+  await RateLimitBucket.create({
+    key: `mobile_challenge:${nonce}`,
+    count: 0,
+    resetAt: expiresAt
+  });
+
+  const payload = {
+    nonce,
+    action: cleanAction,
+    prefix,
+    exp: expiresAt.getTime()
+  };
+  const encodedPayload = Buffer.from(JSON.stringify(payload), 'utf8').toString('base64url');
+  const sig = signChallengePayload(encodedPayload);
+
+  return {
+    challengeToken: `${encodedPayload}.${sig}`,
+    nonce,
+    action: cleanAction,
+    prefix,
+    expiresAt: expiresAt.toISOString()
+  };
+}
+
+async function verifyMobileChallenge({ mobileChallenge, action, req }) {
+  if (req?.headers?.origin) {
+    throw Object.assign(
+      new Error('Web browser requests must complete Cloudflare Turnstile verification.'),
+      { statusCode: 403 }
+    );
+  }
+  const tokenStr = String(mobileChallenge?.challengeToken || '').trim();
+  const solution = String(mobileChallenge?.solution ?? '').trim();
+  if (!tokenStr || !solution || !tokenStr.includes('.')) {
+    throw Object.assign(
+      new Error('Missing cryptographic anti-abuse challenge solution. Please update or retry from the Khushi Kirana app.'),
+      { statusCode: 403 }
+    );
+  }
+
+  const [encodedPayload, sigHex] = tokenStr.split('.');
+  const expectedSigHex = signChallengePayload(encodedPayload);
+  const sigBuf = Buffer.from(sigHex, 'utf8');
+  const expectedBuf = Buffer.from(expectedSigHex, 'utf8');
+  if (sigBuf.length !== expectedBuf.length || !crypto.timingSafeEqual(sigBuf, expectedBuf)) {
+    throw Object.assign(new Error('Invalid mobile security challenge signature.'), { statusCode: 403 });
+  }
+
+  let payload;
+  try {
+    payload = JSON.parse(Buffer.from(encodedPayload, 'base64url').toString('utf8'));
+  } catch {
+    throw Object.assign(new Error('Malformed mobile security challenge.'), { statusCode: 403 });
+  }
+
+  if (!payload?.nonce || !payload?.exp || Date.now() > Number(payload.exp)) {
+    throw Object.assign(new Error('Mobile security challenge expired. Please try again.'), { statusCode: 403 });
+  }
+  if (payload.action !== action) {
+    throw Object.assign(new Error('Security challenge action mismatch.'), { statusCode: 403 });
+  }
+
+  const prefix = String(payload.prefix || '000');
+  const powHash = crypto
+    .createHash('sha256')
+    .update(`${payload.nonce}:${action}:${solution}`)
+    .digest('hex');
+  if (!powHash.startsWith(prefix)) {
+    throw Object.assign(new Error('Security challenge proof verification failed.'), { statusCode: 403 });
+  }
+
+  const consumed = await RateLimitBucket.findOneAndUpdate(
+    {
+      key: `mobile_challenge:${payload.nonce}`,
+      count: 0,
+      resetAt: { $gt: new Date() }
+    },
+    { $set: { count: 1 } },
+    { new: true }
+  );
+  if (!consumed) {
+    throw Object.assign(
+      new Error('Security challenge already used or expired. Please retry.'),
+      { statusCode: 403 }
+    );
+  }
+
+  return { verified: true, method: 'mobile_cryptographic_challenge' };
+}
 
 let testTurnstileVerifier = null;
 export function setTurnstileVerifierForTests(fn) {
@@ -18,15 +151,22 @@ export function getCaptchaStatus() {
 }
 
 /**
- * Verifies Cloudflare Turnstile on Web requests and Android client integrity + verified account checks on Mobile.
- * In NODE_ENV=production, Web checkout/registration fails closed (503) if Turnstile secret is not configured,
- * unless ALLOW_UNPROTECTED_CHECKOUT=true is explicitly set (discouraged).
+ * Verifies Cloudflare Turnstile on Web requests and single-use HMAC+PoW cryptographic challenges on Mobile.
+ * Never trusts spoofable static HTTP headers (like X-Khushi-App-Client) alone.
+ * In NODE_ENV=production, Web checkout/registration fails closed (503) if Turnstile secret is not configured.
  */
-export async function verifyAbuseProtection({ req, source = 'web', captchaToken = '', action = 'checkout', requiredInDev = false }) {
+export async function verifyAbuseProtection({
+  req,
+  source = 'web',
+  captchaToken = '',
+  mobileChallenge = null,
+  action = 'checkout',
+  requiredInDev = false
+}) {
   const status = getCaptchaStatus();
 
   if (process.env.NODE_ENV === 'test' && typeof testTurnstileVerifier === 'function') {
-    const ok = await testTurnstileVerifier({ token: captchaToken, source, action, req });
+    const ok = await testTurnstileVerifier({ token: captchaToken, mobileChallenge, source, action, req });
     if (!ok) {
       throw Object.assign(new Error('Security verification (CAPTCHA) failed. Please retry.'), { statusCode: 400 });
     }
@@ -34,14 +174,11 @@ export async function verifyAbuseProtection({ req, source = 'web', captchaToken 
   }
 
   if (source === 'mobile') {
-    const appHeader = String(req?.headers?.['x-khushi-app-client'] || '').trim();
-    if (config.nodeEnv === 'production' && !appHeader.startsWith('com.khushikirana.')) {
-      throw Object.assign(
-        new Error('Unrecognized mobile client signature. Please update the Khushi Kirana Android app.'),
-        { statusCode: 403 }
-      );
+    if (captchaToken && status.secretConfigured) {
+      // Fall through cleanly if a genuine Cloudflare Turnstile token is provided
+    } else {
+      return verifyMobileChallenge({ mobileChallenge, action, req });
     }
-    return { verified: true, method: 'android_app_attestation' };
   }
 
   // Web Turnstile Verification
