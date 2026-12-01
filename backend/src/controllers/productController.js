@@ -8,6 +8,8 @@ import { categorizeProduct } from '../services/categorizationService.js';
 import { parseSpreadsheetBuffer } from '../services/invoiceScannerService.js';
 import { evaluateAndApplyPricing } from '../services/pricingEngineService.js';
 import { recordAudit } from '../services/auditService.js';
+import { processAndStoreProductImage, getDefaultCategoryIllustration } from '../services/mediaService.js';
+import { emitRealtimeEvent } from '../services/notificationService.js';
 
 // ─── CUSTOMER PUBLIC CATALOG CONTROLLERS (STRICT PRICE PRIVACY) ──────────────
 
@@ -369,7 +371,7 @@ export const adminCreateProduct = async (req, res) => {
       category,
       subcategory,
       qualityGrade: body.qualityGrade || 'Standard',
-      image: body.image || 'https://images.unsplash.com/photo-1586201375761-83865001e31c?w=500&auto=format&fit=crop&q=60',
+      image: body.image || getDefaultCategoryIllustration(category, subcategory),
       images: body.images || [],
       sku: body.sku || `KK-${Date.now().toString(36).toUpperCase()}-${Math.floor(100 + Math.random() * 900)}`,
       barcode: body.barcode || undefined,
@@ -473,6 +475,12 @@ export const adminUpdateProduct = async (req, res) => {
     }
 
     await product.save();
+    emitRealtimeEvent('storefront', 'product:updated', {
+      productId: product._id,
+      sellingPricePaise: product.sellingPricePaise,
+      baseInventoryQty: product.baseInventoryQty,
+      isPublished: product.isPublished
+    });
     await recordAudit({
       actor: req.user,
       action: 'product_updated',
@@ -493,7 +501,7 @@ export const adminBulkImportProducts = async (req, res) => {
   try {
     let rows = req.body.items;
     if (!rows && req.file?.buffer) {
-      rows = parseSpreadsheetBuffer(req.file.buffer);
+      rows = await parseSpreadsheetBuffer(req.file.buffer, req.file.originalname || '');
     }
     if (!Array.isArray(rows) || rows.length === 0) {
       return res.status(400).json({ message: 'No product rows supplied' });
@@ -523,7 +531,7 @@ export const adminBulkImportProducts = async (req, res) => {
         description: row.description || `${name} - kirana store essential`,
         category: row.category || cat.category,
         subcategory: row.subcategory || cat.subcategory,
-        image: row.image || 'https://images.unsplash.com/photo-1586201375761-83865001e31c?w=500&auto=format&fit=crop&q=60',
+        image: row.image || getDefaultCategoryIllustration(row.category || cat.category, row.subcategory || cat.subcategory),
         baseUnit: conv.baseUnit,
         baseInventoryQty: conv.baseQty,
         isLoose: conv.baseUnit !== 'unit',
@@ -559,6 +567,42 @@ export const adminDeleteProduct = async (req, res) => {
   product.isArchived = true;
   product.isPublished = false;
   await product.save();
+  emitRealtimeEvent('storefront', 'product:updated', { productId: product._id, isPublished: false });
   await recordAudit({ actor: req.user, action: 'product_archived', entityType: 'Product', entityId: product._id, req });
   res.json({ message: 'Product archived safely' });
+};
+
+export const adminUploadProductImage = async (req, res) => {
+  try {
+    if (!req.file?.buffer) {
+      return res.status(400).json({ message: 'Please select or capture a product image file' });
+    }
+    const cropSquare = req.body?.cropSquare === 'true' || req.body?.cropSquare === true;
+    const result = await processAndStoreProductImage(req.file.buffer, { cropSquare });
+
+    if (req.body?.productId) {
+      const product = await Product.findById(req.body.productId);
+      if (product) {
+        if (req.body.setPrimary === 'true' || !product.image || product.image.startsWith('/images/')) {
+          product.image = result.url;
+        }
+        product.images = Array.from(new Set([...(product.images || []), result.url]));
+        await product.save();
+        emitRealtimeEvent('storefront', 'product:updated', { productId: product._id, image: product.image });
+      }
+    }
+
+    await recordAudit({
+      actor: req.user,
+      action: 'product_image_uploaded',
+      entityType: 'Product',
+      entityId: req.body?.productId || undefined,
+      after: { url: result.url, sizeBytes: result.sizeBytes, savingsPercent: result.savingsPercent },
+      req
+    });
+
+    res.status(201).json(result);
+  } catch (error) {
+    res.status(error.statusCode || 400).json({ message: error.message });
+  }
 };

@@ -19,6 +19,20 @@ export default function CartCheckoutScreen() {
     if (!cart.length) return;
     setSubmitting(true);
     try {
+      const { data: reval } = await MobileAPI.post('/orders/validate-cart', {
+        fulfillmentType,
+        items: cart.map((c) => ({
+          product: c.product._id,
+          variantId: c.variantId !== 'default' ? c.variantId : undefined,
+          quantity: c.quantity
+        }))
+      });
+      if (!reval.valid) {
+        Alert.alert('Check Basket', reval.issues?.map((x: any) => x.reason).join('\n') || 'Stock or store availability changed');
+        setSubmitting(false);
+        return;
+      }
+
       const { data } = await MobileAPI.post('/orders', {
         orderItems: cart.map((c) => ({
           product: c.product._id,

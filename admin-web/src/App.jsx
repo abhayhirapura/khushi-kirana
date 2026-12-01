@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from 'react';
+import { SUPPORTED_LANGUAGES } from '@khushi/shared';
 import AdminAPI from './api.js';
 import OrdersPanel from './components/OrdersPanel.jsx';
 import PosPanel from './components/PosPanel.jsx';
@@ -7,9 +8,56 @@ import ProductsInventoryPanel from './components/ProductsInventoryPanel.jsx';
 import { KhataPanel, CrmPanel, AccountingAndPricingPanel, AiBusinessAssistantPanel } from './components/BusinessPanels.jsx';
 import AdvancedOpsPanel from './components/AdvancedOpsPanel.jsx';
 import {
-  ShoppingBag, Plus, FileScan, Package, Receipt, IndianRupee,
-  BookOpen, Bot, Truck, LogOut, ShieldCheck, Sliders
+  ShoppingBag, Plus, FileScan, Receipt, IndianRupee,
+  BookOpen, Bot, Truck, LogOut, ShieldCheck, Sliders, Globe
 } from 'lucide-react';
+
+const ADMIN_LABELS = {
+  hi: {
+    portalTitle: 'Khushi Kirana — दुकानदार पोर्टल',
+    orders: 'नए ऑर्डर (Orders)',
+    products: 'नया सामान / स्टॉक',
+    scanner: 'पर्ची स्कैन करें',
+    pos: 'बिल बनाएं (POS)',
+    accounting: 'आज की बिक्री',
+    khata: 'ग्राहकों का हिसाब',
+    assistant: 'बोलकर काम करें (AI)',
+    delivery: 'होम डिलीवरी'
+  },
+  en: {
+    portalTitle: 'Khushi Kirana — Shopkeeper Portal',
+    orders: 'New Orders',
+    products: 'Add Item / Stock',
+    scanner: 'Scan Kachha Bill',
+    pos: 'POS Billing',
+    accounting: "Today's Sales",
+    khata: 'Digital Khata',
+    assistant: 'AI Assistant',
+    delivery: 'Home Delivery'
+  },
+  'hi-Latn': {
+    portalTitle: 'Khushi Kirana — Dukandar Portal',
+    orders: 'Naye Orders',
+    products: 'Naya Samaan / Stock',
+    scanner: 'Parchi Scan Karein',
+    pos: 'Bill Banayein (POS)',
+    accounting: 'Aaj Ki Bikri',
+    khata: 'Grahak Khata',
+    assistant: 'Bolkar Kaam (AI)',
+    delivery: 'Home Delivery'
+  },
+  gu: {
+    portalTitle: 'Khushi Kirana — દુકાનદાર પોર્ટલ',
+    orders: 'નવા ઓર્ડર',
+    products: 'નવો સામાન / સ્ટોક',
+    scanner: 'પાવતી સ્કેન કરો',
+    pos: 'બિલ બનાવો (POS)',
+    accounting: 'આજનું વેચાણ',
+    khata: 'ગ્રાહક ખાતું',
+    assistant: 'બોલીને કામ કરો (AI)',
+    delivery: 'હોમ ડિલિવરી'
+  }
+};
 
 export default function App() {
   const [adminUser, setAdminUser] = useState(() => {
@@ -23,6 +71,8 @@ export default function App() {
 
   const [advancedMode, setAdvancedMode] = useState(false);
   const [activeTab, setActiveTab] = useState('orders');
+  const [lang, setLang] = useState(() => localStorage.getItem('kk_admin_lang') || 'hi');
+  const t = ADMIN_LABELS[lang] || ADMIN_LABELS.hi;
 
   const [stats, setStats] = useState(null);
   const [orders, setOrders] = useState([]);
@@ -65,7 +115,24 @@ export default function App() {
   };
 
   useEffect(() => {
+    localStorage.setItem('kk_admin_lang', lang);
+  }, [lang]);
+
+  useEffect(() => {
     refreshAll();
+    if (!adminUser) return;
+    const apiBase = import.meta.env.VITE_API_URL || '/api';
+    let es;
+    try {
+      es = new EventSource(`${apiBase}/events/stream?role=shopkeeper`);
+      es.addEventListener('order:new', () => refreshAll());
+      es.addEventListener('order:updated', () => refreshAll());
+    } catch {
+      // ignore SSE failures
+    }
+    return () => {
+      if (es) es.close();
+    };
   }, [adminUser]);
 
   const handleLogin = async (e) => {
@@ -126,13 +193,13 @@ export default function App() {
   }
 
   const simpleTiles = [
-    { id: 'orders', label: 'नए ऑर्डर (Orders)', count: stats?.cards?.pendingPickupCount, icon: ShoppingBag },
-    { id: 'products', label: 'नया सामान / स्टॉक', count: stats?.cards?.lowStockCount ? `${stats.cards.lowStockCount} Low` : null, icon: Plus },
-    { id: 'scanner', label: 'पर्ची स्कैन करें', count: stats?.cards?.pendingInvoicesCount, icon: FileScan },
-    { id: 'pos', label: 'बिल बनाएं (POS)', icon: Receipt },
-    { id: 'accounting', label: 'आज की बिक्री', count: `₹${((stats?.cards?.todaySalesPaise || 0) / 100).toFixed(0)}`, icon: IndianRupee },
-    { id: 'khata', label: 'ग्राहकों का हिसाब', count: `₹${((stats?.cards?.totalKhataOutstandingPaise || 0) / 100).toFixed(0)}`, icon: BookOpen },
-    { id: 'assistant', label: 'बोलकर काम करें (AI)', icon: Bot }
+    { id: 'orders', label: t.orders, count: stats?.cards?.pendingPickupCount, icon: ShoppingBag },
+    { id: 'products', label: t.products, count: stats?.cards?.lowStockCount ? `${stats.cards.lowStockCount} Low` : null, icon: Plus },
+    { id: 'scanner', label: t.scanner, count: stats?.cards?.pendingInvoicesCount, icon: FileScan },
+    { id: 'pos', label: t.pos, icon: Receipt },
+    { id: 'accounting', label: t.accounting, count: `₹${((stats?.cards?.todaySalesPaise || 0) / 100).toFixed(0)}`, icon: IndianRupee },
+    { id: 'khata', label: t.khata, count: `₹${((stats?.cards?.totalKhataOutstandingPaise || 0) / 100).toFixed(0)}`, icon: BookOpen },
+    { id: 'assistant', label: t.assistant, icon: Bot }
   ];
 
   return (
@@ -140,11 +207,25 @@ export default function App() {
       <header className="bg-emerald-900 text-white px-4 sm:px-6 py-4 shadow">
         <div className="max-w-7xl mx-auto flex flex-wrap items-center justify-between gap-3">
           <div>
-            <h1 className="text-xl font-black">Khushi Kirana — दुकानदार पोर्टल</h1>
+            <h1 className="text-xl font-black">{t.portalTitle}</h1>
             <p className="text-xs text-emerald-200">{adminUser.name} ({adminUser.role})</p>
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
+            <div className="flex items-center gap-1 bg-emerald-800 rounded-xl px-2.5 min-h-[44px]">
+              <Globe className="w-4 h-4 text-emerald-200" />
+              <select
+                aria-label="Language"
+                value={lang}
+                onChange={(e) => setLang(e.target.value)}
+                className="bg-transparent text-white text-xs font-bold focus:outline-none cursor-pointer"
+              >
+                {SUPPORTED_LANGUAGES.map((l) => (
+                  <option key={l.code} value={l.code} className="text-slate-900">{l.label}</option>
+                ))}
+              </select>
+            </div>
+
             {/* Instant Home Delivery Toggle */}
             <button
               type="button"
@@ -154,7 +235,7 @@ export default function App() {
               }`}
             >
               <Truck className="w-4 h-4" />
-              <span>होम डिलीवरी: {stats?.deliveryEnabled ? 'ON' : 'OFF (Pickup Only)'}</span>
+              <span>{t.delivery}: {stats?.deliveryEnabled ? 'ON' : 'OFF (Pickup Only)'}</span>
             </button>
 
             <button

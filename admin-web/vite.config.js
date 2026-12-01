@@ -9,7 +9,8 @@ export default defineConfig({
     port: Number(process.env.PORT) || 5174,
     proxy: {
       '/api': { target, changeOrigin: true },
-      '/images': { target, changeOrigin: true }
+      '/images': { target, changeOrigin: true },
+      '/uploads': { target, changeOrigin: true }
     }
   }
 });

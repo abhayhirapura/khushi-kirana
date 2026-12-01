@@ -27,10 +27,9 @@
 
 ---
 
-## Post-Phase-2 Completion Summary (Verified 2026-12-01)
-- **Catalog & Media:** Expanded to **166 kirana products (763 variants)** with `catalogSource='seed'` / `isSampleInventory` badge and self-hosted `/images/*.svg` assets (`0` broken images in Chromium).
-- **Multilingual UI & Accessibility:** Completed `hi`, `en`, `hi-Latn`, and `gu` customer UI dictionaries, added `Large Text` toggle, and verified zero horizontal overflow across `320px, 360px, 375px, 390px, 414px, 768px`, and desktop.
-- **Browser E2E & Workflows:** Verified full customer + shopkeeper flow in headless Playwright Chromium (`node tests/browser-e2e.mjs`), including partial fulfilment proposal/response, downloadable GST/retail invoice (`GET /api/orders/:id/invoice`), back-in-stock alerts, POS sync, and invoice scanner.
-- **AI/OCR & Security:** Implemented configurable `aiProviderAdapter.js` (Gemini/OpenAI + `local_ocr_deterministic` fallback), Devanagari (`०-९`) / Gujarati (`૦-૯`) numeral normalization, multi-page/PDF/Excel `.xlsx`/CSV parsing, OTP brute-force lockout (`429`), strict login credential validation, and privacy endpoints (`GET /api/auth/export-data`, `DELETE /api/auth/account`).
-- **Admin Web & Mobile Apps:** Added Advanced Mode panels (`AdvancedOpsPanel.jsx`), completed modularized `mobile-customer` & `mobile-shopkeeper` screens with zero `tsc --noEmit` errors.
-- **Remaining External Blockers:** JDK 17+ / EAS / signing keys for native APK/IPA compilation, live Razorpay KYC merchant keys, `GEMINI_API_KEY` / `OPENAI_API_KEY`, and TRAI DLT SMS/WhatsApp credentials.
+## Post-Phase-3 Completion Summary (Verified 2026-12-01)
+- **Catalog & Real Image Pipeline:** **166 kirana products (763 variants)** (`isSampleInventory` badge on seeds), plus Sharp WebP compression upload pipeline (`800×800` & `320×320` thumbnails, magic-byte validation), category SVG fallbacks, and camera/gallery upload in `admin-web` & `mobile-shopkeeper`.
+- **Multilingual UI & Accessibility:** Verified all 4 languages (`hi`, `en`, `hi-Latn`, `gu`) on storefront & shopkeeper portal (`admin-web`), `Large Text` (`18px`), mobile bottom navigation bar, 1-tap Call/WhatsApp, spoken status (`🔊 सुनें`), and zero horizontal overflow across `320px–768px` & desktop.
+- **Browser E2E, Sync & Pickup Workflows:** Verified SSE real-time sync (`/api/events/stream`), pre-checkout `POST /api/orders/validate-cart`, pickup slot rescheduling, pickup reminders, partial fulfilment approval/rejection, HTML/JSON downloadable invoices, POS sync, and invoice scanner (`14/14` Playwright Chromium assertions, `0` console/image/5xx errors, `1183ms` load / `49ms` API).
+- **AI/OCR, Security & Mobile:** Added Sharp OCR preprocessing + `exceljs` + telemetry/timeouts/retries (`>=95%` printed & handwritten synthetic accuracy benchmarks), `npm audit` remediation (`0` critical/high in `backend --omit=dev`, `0` in `admin-web`), monorepo `metro.config.js`, `3/3` runtime tests each, and compiled genuine Android Hermes `.hbc` bundles (`2.25 MB` customer / `2.17 MB` shopkeeper).
+- **Remaining External Blockers:** Native APK/AAB/IPA binary compilation requires JDK 17 (`brew install openjdk@17`) / EAS credentials; live Razorpay, Gemini/OpenAI keys, and DLT SMS credentials are external prerequisites. See `PHASE_3_REPORT.md` for full traceability matrix.

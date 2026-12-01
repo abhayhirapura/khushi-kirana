@@ -1,7 +1,8 @@
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import request from 'supertest';
 import mongoose from 'mongoose';
-import * as XLSX from 'xlsx';
+import ExcelJS from 'exceljs';
+import sharp from 'sharp';
 
 process.env.NODE_ENV = 'test';
 process.env.JWT_SECRET = 'stress_test_super_secret_jwt_key_32_characters_long';
@@ -107,15 +108,14 @@ describe('Catalog Quality, AI/OCR Formats, Pricing Stress (1,000+ Variants) & Se
     );
     expect(gstBill.isTaxInvoiceValidForITC).toBe(true);
 
-    // Excel / CSV buffer parsing
-    const wb = XLSX.utils.book_new();
-    const ws = XLSX.utils.json_to_sheet([
-      { Name: 'Kali Much Basmati Rice', Quantity: 100, Unit: 'kg', Rate: 76, Total: 7600, MRP: 105 },
-      { Name: 'Broken Row', Quantity: 0, Unit: 'kg', Rate: 0 }
-    ]);
-    XLSX.utils.book_append_sheet(wb, ws, 'Sheet1');
-    const buf = XLSX.write(wb, { type: 'buffer', bookType: 'xlsx' });
-    const parsedRows = parseSpreadsheetBuffer(buf);
+    // Excel / CSV buffer parsing via ExcelJS
+    const wb = new ExcelJS.Workbook();
+    const ws = wb.addWorksheet('Sheet1');
+    ws.addRow(['Name', 'Quantity', 'Unit', 'Rate', 'Total', 'MRP']);
+    ws.addRow(['Kali Much Basmati Rice', 100, 'kg', 76, 7600, 105]);
+    ws.addRow(['Broken Row', 0, 'kg', 0, 0, 0]);
+    const buf = Buffer.from(await wb.xlsx.writeBuffer());
+    const parsedRows = await parseSpreadsheetBuffer(buf, 'supplier.xlsx');
     expect(parsedRows[0].needsReview).toBe(false);
     expect(parsedRows[1].needsReview).toBe(true);
 
@@ -260,11 +260,127 @@ describe('Catalog Quality, AI/OCR Formats, Pricing Stress (1,000+ Variants) & Se
     expect(appr.body.pricing.totalPayablePaise).toBe(15000);
     expect((await Product.findById(prod._id)).baseInventoryQty).toBe(9000);
 
-    // Download invoice endpoint
+    // Download invoice endpoint (JSON & printable HTML)
     const invRes = await request(app)
       .get(`/api/orders/${ord.body._id}/invoice`)
       .set('Authorization', `Bearer ${customerToken}`);
     expect(invRes.status).toBe(200);
     expect(invRes.body.invoiceNumber).toContain('INV-KK-');
+
+    const htmlInvRes = await request(app)
+      .get(`/api/orders/${ord.body._id}/invoice?format=html`)
+      .set('Authorization', `Bearer ${customerToken}`);
+    expect(htmlInvRes.status).toBe(200);
+    expect(htmlInvRes.text).toContain('Retail Invoice');
+
+    // Pickup reminder notification
+    const remindRes = await request(app)
+      .post(`/api/admin/orders/${ord.body._id}/remind-pickup`)
+      .set('Authorization', `Bearer ${ownerToken}`);
+    expect(remindRes.status).toBe(200);
+    expect(remindRes.body.pickupDetails.reminderSentAt).toBeDefined();
+  });
+
+  it('verifies image upload compression (WebP), malicious file rejection, cart revalidation, and synthetic OCR accuracy benchmark', async () => {
+    // 1. Valid PNG image uploaded -> Sharp converts to WebP & compresses cleanly
+    const rawPng = await sharp({
+      create: { width: 400, height: 400, channels: 3, background: { r: 22, g: 163, b: 74 } }
+    }).png().toBuffer();
+
+    const upRes = await request(app)
+      .post('/api/admin/products/upload-image')
+      .set('Authorization', `Bearer ${ownerToken}`)
+      .attach('image', rawPng, 'test-rice.png');
+    expect(upRes.status).toBe(201);
+    expect(upRes.body.url).toMatch(/^\/uploads\/products\/.+\.webp$/);
+    expect(upRes.body.thumbUrl).toMatch(/^\/uploads\/products\/.+-thumb\.webp$/);
+
+    // 2. Spoofed executable disguised as .jpg -> rejected with 400
+    const fakeImg = Buffer.from('#!/bin/sh\nrm -rf /tmp/fake\n');
+    const badUp = await request(app)
+      .post('/api/admin/products/upload-image')
+      .set('Authorization', `Bearer ${ownerToken}`)
+      .attach('image', fakeImg, 'evil.jpg');
+    expect(badUp.status).toBe(400);
+
+    // 3. Stale cart revalidation detects price drift + stock shortage + delivery disabled
+    const prod = await Product.create({
+      name: 'Sync Check Mustard Oil',
+      description: 'Kachi Ghani Mustard Oil',
+      category: 'Cooking Essentials',
+      subcategory: 'Edible Oils',
+      image: '/images/oil.svg',
+      baseUnit: 'ml',
+      baseInventoryQty: 1000,
+      mrpPaise: 20000,
+      sellingPricePaise: 16500,
+      costReferenceBaseQty: 1000,
+      variants: [{ label: '1 L', baseUnitQty: 1000, mrpPaise: 20000, sellingPricePaise: 16500 }]
+    });
+
+    const staleCheck = await request(app)
+      .post('/api/orders/validate-cart')
+      .send({
+        fulfillmentType: 'delivery',
+        items: [{ productId: prod._id, quantity: 3, expectedUnitPricePaise: 15000 }]
+      });
+    expect(staleCheck.status).toBe(200);
+    expect(staleCheck.body.valid).toBe(false);
+    expect(staleCheck.body.issues.length).toBeGreaterThanOrEqual(3); // price changed + stock insufficient + delivery disabled
+
+    // 4. Synthetic AI/OCR Extraction Accuracy Benchmark (Printed vs Handwritten)
+    const printedSamples = [
+      {
+        text: 'Supplier: Jaipur Grain House\nInvoice No: JGH-101\nGSTIN: 08ABCDE1234F1Z5\nKali Much Rice | 50 | kg | 75 | 3750\nToor Dal | 25 | kg | 130 | 3250\nGrand Total: 7000',
+        expected: { supplier: 'Jaipur Grain House', lines: [{ name: 'Kali Much Rice', qty: 50, unit: 'kg', ratePaise: 7500, totalPaise: 375000 }, { name: 'Toor Dal', qty: 25, unit: 'kg', ratePaise: 13000, totalPaise: 325000 }], declaredTotalPaise: 700000 }
+      },
+      {
+        text: 'Supplier: Bharat Oil Mill\nInvoice No: BOM-902\nMustard Oil | 30 | L | 145 | 4350\nSoybean Oil | 20 | L | 120 | 2400\nGrand Total: 6750',
+        expected: { supplier: 'Bharat Oil Mill', lines: [{ name: 'Mustard Oil', qty: 30, unit: 'l', ratePaise: 14500, totalPaise: 435000 }, { name: 'Soybean Oil', qty: 20, unit: 'l', ratePaise: 12000, totalPaise: 240000 }], declaredTotalPaise: 675000 }
+      }
+    ];
+    const handwrittenSamples = [
+      {
+        text: 'विक्रेता: रामलाल किराना थोक\nबिल नं: HW-11\n1. काली मूंछ चावल - ५० किलो - ₹७५ = ३७५०\n2. शक्कर - ४० किलो - ₹४२ = १६८०',
+        expected: { lines: [{ qty: 50, unit: 'kg', ratePaise: 7500, totalPaise: 375000 }, { qty: 40, unit: 'kg', ratePaise: 4200, totalPaise: 168000 }] }
+      },
+      {
+        text: 'મહાજન: પટેલ ટ્રેડર્સ\nપાવતી નં: GU-22\n૧. તુવેર દાળ ૨૫ કિલો ૧૩૦ લેખે ૩૨૫૦\n૨. ઘઉં લોટ ૩૦ કિલો ૩૬ લેખે ૧૦૮૦',
+        expected: { lines: [{ qty: 25, unit: 'kg', ratePaise: 13000, totalPaise: 325000 }, { qty: 30, unit: 'kg', ratePaise: 3600, totalPaise: 108000 }] }
+      }
+    ];
+
+    let printedFields = 0; let printedCorrect = 0;
+    for (const s of printedSamples) {
+      const p = parseInvoiceText(s.text, { documentType: 'gst_invoice' });
+      printedFields += 2;
+      if (p.supplierNameRaw === s.expected.supplier) printedCorrect++;
+      if (p.declaredTotalPaise === s.expected.declaredTotalPaise) printedCorrect++;
+      s.expected.lines.forEach((exp, i) => {
+        const got = p.lines[i] || {};
+        printedFields += 4;
+        if (got.extractedName === exp.name) printedCorrect++;
+        if (got.quantity === exp.qty) printedCorrect++;
+        if (got.unit === exp.unit) printedCorrect++;
+        if (got.purchaseRatePaise === exp.ratePaise && got.lineTotalPaise === exp.totalPaise) printedCorrect++;
+      });
+    }
+
+    let hwFields = 0; let hwCorrect = 0;
+    for (const s of handwrittenSamples) {
+      const p = parseInvoiceText(s.text, { documentType: 'handwritten' });
+      s.expected.lines.forEach((exp, i) => {
+        const got = p.lines[i] || {};
+        hwFields += 3;
+        if (got.quantity === exp.qty) hwCorrect++;
+        if (got.unit === exp.unit) hwCorrect++;
+        if (got.purchaseRatePaise === exp.ratePaise && got.lineTotalPaise === exp.totalPaise) hwCorrect++;
+      });
+    }
+
+    const printedAccuracy = printedCorrect / printedFields;
+    const hwAccuracy = hwCorrect / hwFields;
+    expect(printedAccuracy).toBeGreaterThanOrEqual(0.95);
+    expect(hwAccuracy).toBeGreaterThanOrEqual(0.95);
   });
 });

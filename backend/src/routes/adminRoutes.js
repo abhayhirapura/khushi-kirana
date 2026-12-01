@@ -13,14 +13,16 @@ import {
   adminCreateProduct,
   adminUpdateProduct,
   adminBulkImportProducts,
-  adminDeleteProduct
+  adminDeleteProduct,
+  adminUploadProductImage
 } from '../controllers/productController.js';
 import {
   adminGetOrders,
   adminUpdateOrderStatus,
   adminTogglePackingItem,
   adminVerifyPickupHandover,
-  adminProposePartialFulfilment
+  adminProposePartialFulfilment,
+  adminRemindPickup
 } from '../controllers/orderController.js';
 import {
   adminRefundOrder,
@@ -104,6 +106,7 @@ router.get('/notifications', getMyNotifications);
 // Products & Categorization
 router.get('/products', adminGetProducts);
 router.post('/products/categorize-preview', adminCategorizePreview);
+router.post('/products/upload-image', upload.single('image'), adminUploadProductImage);
 router.post('/products', adminCreateProduct);
 router.post('/products/bulk-import', upload.single('file'), adminBulkImportProducts);
 router.put('/products/:id', adminUpdateProduct);
@@ -115,6 +118,7 @@ router.put('/orders/:id/status', adminUpdateOrderStatus);
 router.put('/orders/:id/pack-item', adminTogglePackingItem);
 router.post('/orders/:id/verify-pickup', adminVerifyPickupHandover);
 router.post('/orders/:id/partial-fulfilment', adminProposePartialFulfilment);
+router.post('/orders/:id/remind-pickup', adminRemindPickup);
 router.post('/orders/:id/refund', adminRefundOrder);
 
 // Inventory & Pricing Engine

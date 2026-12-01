@@ -2,6 +2,7 @@ import { NotificationLog } from '../models/Operations.js';
 import User from '../models/User.js';
 
 let ioInstance = null;
+const sseClients = new Set();
 
 export function setSocketIO(io) {
   ioInstance = io;
@@ -11,9 +12,44 @@ export function getSocketIO() {
   return ioInstance;
 }
 
+export function registerSseClient(req, res, { role = 'customer', userId = null } = {}) {
+  res.setHeader('Content-Type', 'text/event-stream');
+  res.setHeader('Cache-Control', 'no-cache, no-transform');
+  res.setHeader('Connection', 'keep-alive');
+  res.flushHeaders?.();
+
+  const client = { res, role, userId: userId ? String(userId) : null };
+  sseClients.add(client);
+  res.write(`event: connected\ndata: ${JSON.stringify({ status: 'ok', role })}\n\n`);
+
+  const keepAlive = setInterval(() => {
+    try { res.write(': ping\n\n'); } catch { /* ignore */ }
+  }, 25000);
+
+  req.on('close', () => {
+    clearInterval(keepAlive);
+    sseClients.delete(client);
+  });
+}
+
 export function emitRealtimeEvent(room, event, payload) {
   if (ioInstance) {
     ioInstance.to(room).emit(event, payload);
+  }
+  const serialized = `event: ${event}\ndata: ${JSON.stringify({ room, ...payload })}\n\n`;
+  for (const client of sseClients) {
+    try {
+      const matchesRoom =
+        room === 'storefront' ||
+        (room === 'shopkeeper' && client.role === 'shopkeeper') ||
+        (client.userId && room === `user:${client.userId}`) ||
+        room.startsWith('order:');
+      if (matchesRoom) {
+        client.res.write(serialized);
+      }
+    } catch {
+      sseClients.delete(client);
+    }
   }
 }
 

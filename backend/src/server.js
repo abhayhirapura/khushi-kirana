@@ -1,5 +1,6 @@
 import http from 'http';
 import express from 'express';
+import compression from 'compression';
 import cors from 'cors';
 import path from 'path';
 import { fileURLToPath } from 'url';
@@ -8,7 +9,7 @@ import connectDB from './config/db.js';
 import { config } from './config/env.js';
 import { openApiSpec } from './config/openapi.js';
 import { securityHeaders, noSqlSanitizer, apiRateLimiter } from './middleware/securityMiddleware.js';
-import { setSocketIO } from './services/notificationService.js';
+import { setSocketIO, registerSseClient } from './services/notificationService.js';
 
 import authRoutes from './routes/authRoutes.js';
 import productRoutes from './routes/productRoutes.js';
@@ -23,6 +24,12 @@ export function createApp() {
   const app = express();
 
   app.set('trust proxy', 1);
+  app.use(compression({
+    filter(req, res) {
+      if (req.path.includes('/events/stream')) return false;
+      return compression.filter(req, res);
+    }
+  }));
   app.use(securityHeaders);
 
   const allowedOrigins = new Set([...config.customerOrigins, ...config.adminOrigins]);
@@ -60,6 +67,8 @@ export function createApp() {
   };
   app.get('/api/health', healthHandler);
   app.get('/api/v1/health', healthHandler);
+  app.get('/api/events/stream', (req, res) => registerSseClient(req, res, { role: req.query.role || 'customer', userId: req.query.userId || null }));
+  app.get('/api/v1/events/stream', (req, res) => registerSseClient(req, res, { role: req.query.role || 'customer', userId: req.query.userId || null }));
   app.get('/api/openapi.json', (_req, res) => res.json(openApiSpec));
   app.get('/api/docs', (_req, res) => {
     res.send(`<!doctype html><html><head><title>Khushi Kirana API Docs</title></head><body style="font-family:sans-serif;max-width:900px;margin:2rem auto;padding:1rem"><h1>Khushi Kirana API v2.0</h1><p>OpenAPI JSON: <a href="/api/openapi.json">/api/openapi.json</a></p><pre>${JSON.stringify(openApiSpec.paths, null, 2)}</pre></body></html>`);
@@ -77,10 +86,11 @@ export function createApp() {
     app.use(`${prefix}/pos`, posRoutes);
   }
 
-  // Serve self-hosted static assets (e.g. kirana SVG product illustrations)
+  // Serve self-hosted static assets & compressed WebP product uploads with long cache TTL
   const __filename = fileURLToPath(import.meta.url);
   const __dirname = path.dirname(__filename);
-  app.use('/images', express.static(path.join(__dirname, '../public/images')));
+  app.use('/images', express.static(path.join(__dirname, '../public/images'), { maxAge: '7d' }));
+  app.use('/uploads', express.static(path.join(__dirname, '../public/uploads'), { maxAge: '7d' }));
 
   // Serve customer frontend static assets in production
   if (config.nodeEnv === 'production') {

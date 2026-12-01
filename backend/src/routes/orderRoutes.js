@@ -1,6 +1,7 @@
 import express from 'express';
 import {
   getPublicStoreConfig,
+  validateCartBeforeCheckout,
   createOrder,
   getMyOrders,
   getOrderById,
@@ -18,6 +19,7 @@ import { protect, optionalAuth, delivery } from '../middleware/authMiddleware.js
 const router = express.Router();
 
 router.get('/store-config', getPublicStoreConfig);
+router.post('/validate-cart', optionalAuth, validateCartBeforeCheckout);
 
 // Orders (supports logged-in customer or verified guest checkout)
 router.post('/', optionalAuth, createOrder);

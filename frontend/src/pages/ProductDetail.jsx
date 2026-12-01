@@ -15,17 +15,20 @@ const ProductDetail = () => {
 
   const [product, setProduct] = useState(null);
   const [selectedVariantIdx, setSelectedVariantIdx] = useState(0);
+  const [activeImage, setActiveImage] = useState('');
   const [qty, setQty] = useState(1);
   const [loading, setLoading] = useState(true);
   const [rating, setRating] = useState(5);
   const [comment, setComment] = useState('');
   const [reviewMsg, setReviewMsg] = useState('');
+  const [alertDone, setAlertDone] = useState(false);
 
   useEffect(() => {
     setLoading(true);
     API.get(`/products/${id}`)
       .then(({ data }) => {
         setProduct(data);
+        setActiveImage(data.image || '/images/kirana-default.svg');
         addRecentlyViewed(data);
       })
       .catch(() => setProduct(null))
@@ -71,8 +74,29 @@ const ProductDetail = () => {
       </Link>
 
       <div className="grid grid-cols-1 md:grid-cols-2 gap-8 bg-white dark:bg-slate-900 rounded-3xl p-6 sm:p-8 border-2 border-emerald-100 dark:border-slate-800 shadow-sm">
-        <div className="bg-emerald-50/40 dark:bg-slate-950/40 rounded-2xl p-6 flex items-center justify-center min-h-[300px]">
-          <img src={product.image} alt={product.name} className="max-h-72 object-contain rounded-xl" />
+        <div className="space-y-3">
+          <div className="bg-emerald-50/40 dark:bg-slate-950/40 rounded-2xl p-6 flex items-center justify-center min-h-[300px]">
+            <img
+              src={activeImage || product.image || '/images/kirana-default.svg'}
+              onError={(e) => { e.currentTarget.src = '/images/kirana-default.svg'; }}
+              alt={product.name}
+              className="max-h-72 object-contain rounded-xl"
+            />
+          </div>
+          {product.images?.length > 1 && (
+            <div className="flex gap-2 overflow-x-auto pb-1">
+              {[product.image, ...product.images.filter((im) => im && im !== product.image)].map((imgUrl, idx) => (
+                <button
+                  key={idx}
+                  type="button"
+                  onClick={() => setActiveImage(imgUrl)}
+                  className={`w-16 h-16 rounded-xl border-2 overflow-hidden shrink-0 ${activeImage === imgUrl ? 'border-emerald-600' : 'border-slate-200'}`}
+                >
+                  <img src={imgUrl} onError={(e) => { e.currentTarget.src = '/images/kirana-default.svg'; }} alt="" className="w-full h-full object-cover" />
+                </button>
+              ))}
+            </div>
+          )}
         </div>
 
         <div className="space-y-4">
@@ -135,6 +159,20 @@ const ProductDetail = () => {
               <span>{inStock ? strings.addToCart : strings.outOfStock}</span>
             </button>
           </div>
+
+          {!inStock && user && (
+            <button
+              type="button"
+              disabled={alertDone}
+              onClick={async () => {
+                await API.post(`/products/${product._id}/stock-alert`);
+                setAlertDone(true);
+              }}
+              className="w-full min-h-[44px] rounded-xl bg-amber-50 border-2 border-amber-300 text-amber-900 font-bold text-sm"
+            >
+              {alertDone ? 'Alert saved — we will notify you when back in stock!' : 'Notify Me When Back in Stock'}
+            </button>
+          )}
 
           <div className="p-3 rounded-xl bg-emerald-50 dark:bg-slate-800 text-xs font-semibold text-emerald-900 dark:text-emerald-200 flex items-center gap-2">
             <ShieldCheck className="w-4 h-4 shrink-0" />

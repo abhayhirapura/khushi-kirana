@@ -1,11 +1,11 @@
 import React, { useState } from 'react';
-import { View, Text, TextInput, TouchableOpacity, Switch, StyleSheet, Alert } from 'react-native';
+import { View, Text, TextInput, TouchableOpacity, Switch, StyleSheet, Alert, Linking } from 'react-native';
 import { SUPPORTED_LANGUAGES } from '@khushi/shared';
 import MobileAPI from '../services/api';
 import { useMobileStore } from '../context/MobileStoreContext';
 
 export default function AccountScreen() {
-  const { user, setUserSession, logout, lang, setLang, lowBandwidth, setLowBandwidth, strings } = useMobileStore();
+  const { user, setUserSession, logout, lang, setLang, lowBandwidth, setLowBandwidth, strings, storeConfig } = useMobileStore();
   const [phone, setPhone] = useState('');
   const [otp, setOtp] = useState('');
   const [otpSent, setOtpSent] = useState(false);
@@ -51,6 +51,23 @@ export default function AccountScreen() {
         <View style={styles.switchRow}>
           <Text style={styles.label}>{strings.lowBandwidth}</Text>
           <Switch value={lowBandwidth} onValueChange={setLowBandwidth} />
+        </View>
+
+        <View style={styles.langRow}>
+          <TouchableOpacity
+            onPress={() => Linking.openURL(`tel:${(storeConfig?.phone || '+919876543210').replace(/\s+/g, '')}`)}
+            style={styles.langBtn}
+          >
+            <Text style={styles.langText}>Call Shopkeeper</Text>
+          </TouchableOpacity>
+          {storeConfig?.whatsappNumber ? (
+            <TouchableOpacity
+              onPress={() => Linking.openURL(`https://wa.me/${String(storeConfig.whatsappNumber).replace(/\D/g, '')}`)}
+              style={styles.langBtn}
+            >
+              <Text style={styles.langText}>WhatsApp Help</Text>
+            </TouchableOpacity>
+          ) : null}
         </View>
       </View>
 

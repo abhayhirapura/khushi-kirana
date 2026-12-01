@@ -42,6 +42,85 @@ export const getPublicStoreConfig = async (_req, res) => {
 };
 
 /**
+ * Revalidates cached/offline basket items against authoritative live DB prices,
+ * shared base-unit inventory, store pause state, and delivery availability.
+ */
+export const validateCartBeforeCheckout = async (req, res) => {
+  try {
+    const { items = [], fulfillmentType = 'pickup' } = req.body;
+    const settings = await StoreSettings.getSingleton();
+
+    const issues = [];
+    const validatedItems = [];
+    let subtotalPaise = 0;
+
+    for (const reqItem of items) {
+      const qty = Math.max(1, Math.round(Number(reqItem.quantity) || 1));
+      const product = await Product.findOne({
+        _id: reqItem.product || reqItem.productId,
+        isPublished: true,
+        isArchived: { $ne: true }
+      });
+
+      if (!product) {
+        issues.push({ productId: reqItem.product || reqItem.productId, reason: 'Product is no longer available' });
+        continue;
+      }
+
+      const variant = (reqItem.variantId && product.variants?.find((v) => v._id?.toString() === String(reqItem.variantId))) || product.variants?.[0];
+      const liveUnitPricePaise = variant ? variant.sellingPricePaise : product.sellingPricePaise;
+      const baseUnitQtyPerItem = variant ? variant.baseUnitQty : (product.baseUnit === 'unit' ? 1 : 1000);
+      const neededBaseQty = baseUnitQtyPerItem * qty;
+      const availableBaseQty = Math.max(0, (product.baseInventoryQty || 0) - (product.reservedBaseQty || 0));
+
+      const priceChanged = reqItem.expectedUnitPricePaise != null && Number(reqItem.expectedUnitPricePaise) !== liveUnitPricePaise;
+      const inStock = availableBaseQty >= neededBaseQty;
+      if (!inStock) {
+        issues.push({ productId: product._id, name: product.name, reason: `Insufficient stock (available: ${availableBaseQty} ${product.baseUnit})` });
+      }
+      if (priceChanged) {
+        issues.push({
+          productId: product._id,
+          name: product.name,
+          reason: `Price updated from ₹${(Number(reqItem.expectedUnitPricePaise) / 100).toFixed(2)} to ₹${(liveUnitPricePaise / 100).toFixed(2)}`
+        });
+      }
+
+      subtotalPaise += liveUnitPricePaise * qty;
+      validatedItems.push({
+        productId: product._id,
+        variantId: variant?._id?.toString() || 'default',
+        variantLabel: variant?.label || 'Standard',
+        name: product.name,
+        quantity: qty,
+        liveUnitPricePaise,
+        inStock,
+        priceChanged
+      });
+    }
+
+    const deliveryAvailable = Boolean(settings.deliveryConfig?.enabled && !settings.deliveryConfig?.paused);
+    if (fulfillmentType === 'delivery' && !deliveryAvailable) {
+      issues.push({ reason: 'Home delivery is currently turned off. Please switch to Store Pickup.' });
+    }
+    if (settings.isTemporarilyPaused) {
+      issues.push({ reason: settings.pauseReason || 'Store is temporarily paused.' });
+    }
+
+    res.json({
+      valid: issues.length === 0 && !settings.isTemporarilyPaused,
+      storePaused: Boolean(settings.isTemporarilyPaused),
+      deliveryAvailable,
+      subtotalPaise,
+      items: validatedItems,
+      issues
+    });
+  } catch (error) {
+    res.status(400).json({ message: error.message });
+  }
+};
+
+/**
  * Deterministic backend checkout pricing preview & order creation.
  * Never trusts frontend prices, totals, or discounts.
  */
@@ -496,7 +575,7 @@ export const getOrderInvoice = async (req, res) => {
     return res.status(403).json({ message: 'Access denied' });
   }
   const settings = await StoreSettings.getSingleton();
-  res.json({
+  const payload = {
     invoiceNumber: `INV-${order.orderNumber}`,
     store: {
       name: settings.storeName,
@@ -507,7 +586,45 @@ export const getOrderInvoice = async (req, res) => {
     customer: order.customer || order.guestContact,
     order: Order.toCustomerDTO(order),
     generatedAt: new Date().toISOString()
+  };
+
+  if (req.query.format === 'html') {
+    const rowsHtml = (order.orderItems || [])
+      .map((it) => `<tr><td>${it.name} (${it.variantLabel})</td><td style="text-align:center">${it.quantity}</td><td style="text-align:right">₹${(it.unitPricePaise / 100).toFixed(2)}</td><td style="text-align:right">₹${(it.lineTotalPaise / 100).toFixed(2)}</td></tr>`)
+      .join('');
+    res.setHeader('Content-Type', 'text/html; charset=utf-8');
+    return res.send(`<!doctype html><html><head><meta charset="utf-8"><title>${payload.invoiceNumber}</title><style>body{font-family:sans-serif;max-width:720px;margin:2rem auto;padding:1rem;color:#111}table{width:100%;border-collapse:collapse;margin:1rem 0}th,td{border-bottom:1px solid #ddd;padding:8px;font-size:14px}th{background:#f3f4f6;text-align:left}</style></head><body><h2>${settings.storeName} — Retail Invoice</h2><p><strong>Invoice:</strong> ${payload.invoiceNumber} | <strong>Order:</strong> ${order.orderNumber}<br><strong>Date:</strong> ${new Date(order.createdAt).toLocaleString()}<br><strong>Store:</strong> ${settings.address?.street}, ${settings.address?.city} (${settings.phone})</p><table><thead><tr><th>Item</th><th style="text-align:center">Qty</th><th style="text-align:right">Rate</th><th style="text-align:right">Amount</th></tr></thead><tbody>${rowsHtml}</tbody></table><h3 style="text-align:right">Total Payable: ₹${((order.pricing?.totalPayablePaise || 0) / 100).toFixed(2)}</h3><p style="font-size:12px;color:#555">Fulfillment: ${order.fulfillmentType.toUpperCase()} | Payment: ${order.paymentStatus.toUpperCase()} (${order.paymentMethod})</p></body></html>`);
+  }
+
+  res.json(payload);
+};
+
+export const adminRemindPickup = async (req, res) => {
+  const order = await Order.findById(req.params.id);
+  if (!order) return res.status(404).json({ message: 'Order not found' });
+  if (order.fulfillmentType !== 'pickup') {
+    return res.status(400).json({ message: 'Pickup reminder is only for pickup orders' });
+  }
+  order.pickupDetails.reminderSentAt = new Date();
+  order.statusHistory.push({
+    status: order.fulfillmentStatus,
+    note: 'Pickup reminder sent to customer',
+    changedBy: req.user._id
   });
+  await order.save();
+
+  if (order.customer) {
+    await sendNotification({
+      recipientId: order.customer,
+      recipientRole: 'customer',
+      eventType: 'pickup_reminder',
+      title: `Pickup Reminder: ${order.orderNumber}`,
+      body: `आपका सामान Khushi Kirana पर तैयार है। Bag #${order.pickupDetails?.bagNumber || '-'} | OTP: ${order.pickupDetails?.pickupOtpPlainForCustomer || ''}`,
+      dedupeKey: `pickup_remind:${order._id}:${Date.now()}`
+    });
+  }
+  emitRealtimeEvent(`order:${order._id}`, 'order:status', { orderId: order._id, fulfillmentStatus: order.fulfillmentStatus });
+  res.json(order);
 };
 
 export const adminProposePartialFulfilment = async (req, res) => {
@@ -725,6 +842,7 @@ export const adminTogglePackingItem = async (req, res) => {
     order.statusHistory.push({ status: 'packing', note: 'Packing started', changedBy: req.user._id });
   }
   await order.save();
+  emitRealtimeEvent(`order:${order._id}`, 'order:status', { orderId: order._id, fulfillmentStatus: order.fulfillmentStatus });
   res.json(order);
 };
 
@@ -784,6 +902,8 @@ export const adminVerifyPickupHandover = async (req, res) => {
       entityId: order._id,
       req
     });
+    emitRealtimeEvent(`order:${order._id}`, 'order:status', { orderId: order._id, fulfillmentStatus: 'completed', paymentStatus: order.paymentStatus });
+    emitRealtimeEvent('shopkeeper', 'order:updated', { orderId: order._id, fulfillmentStatus: 'completed' });
 
     res.json(order);
   } catch (error) {
@@ -865,5 +985,6 @@ export const updateDeliveryOrderStatus = async (req, res) => {
   }
   order.statusHistory.push({ status: order.fulfillmentStatus, note: failedReason || `Delivery ${status}`, changedBy: req.user._id });
   await order.save();
+  emitRealtimeEvent(`order:${order._id}`, 'order:status', { orderId: order._id, partialStatus: 'pending_customer_approval' });
   res.json(order);
 };

@@ -86,6 +86,7 @@ async function run() {
   const browser = await chromium.launch({ headless: true });
   const results = {
     viewportsChecked: [],
+    performance: {},
     consoleErrors: [],
     pageErrors: [],
     failedRequests: [],
@@ -116,8 +117,14 @@ async function run() {
     });
 
     // ─── A. CUSTOMER STOREFRONT & RESPONSIVE VIEWPORTS ───────────────
+    const tNavStart = Date.now();
     await page.goto(`http://127.0.0.1:${FRONTEND_PORT}`, { waitUntil: 'networkidle' });
     await page.waitForSelector('a[href^="/products/"]', { timeout: 10000 });
+    results.performance.customerInitialLoadMs = Date.now() - tNavStart;
+
+    const tApiStart = Date.now();
+    await page.evaluate(() => fetch('/api/products?page=1&limit=24').then((r) => r.json()));
+    results.performance.productsApiMs = Date.now() - tApiStart;
 
     // Verify ZERO admin links in customer UI
     const adminHrefCount = await page.locator('a[href*="/admin"]').count();
@@ -144,22 +151,26 @@ async function run() {
       results.viewportsChecked.push({ width, horizontalOverflow: overflow });
       if (overflow) throw new Error(`Horizontal overflow detected at viewport ${width}px`);
       if (width === 360) {
+        const hasBottomNav = await page.locator('nav[aria-label="Mobile Navigation"]').isVisible();
+        if (!hasBottomNav) throw new Error('Mobile bottom navigation missing at 360px');
         await page.screenshot({ path: path.join(SCREENSHOT_DIR, 'customer-home-360px.png'), fullPage: false });
       }
     }
-    results.assertions.push('Zero horizontal overflow at 320, 360, 375, 390, 414, 768px');
+    results.assertions.push('Zero horizontal overflow & mobile bottom bar verified at 320-768px');
 
     await page.setViewportSize({ width: 1280, height: 800 });
 
-    // Test 4-language switcher (en -> gu -> hi-Latn -> hi)
+    // Test all 4 languages (en -> hi-Latn -> gu -> hi)
     const langSelect = page.locator('select[aria-label="भाषा"], select[aria-label="Language"], select').first();
     await langSelect.selectOption('en');
     await page.waitForSelector('text=Order Online. Pick Up. No Waiting.');
+    await langSelect.selectOption('hi-Latn');
+    await page.waitForSelector('text=Ghar se order karein');
     await langSelect.selectOption('gu');
     await page.waitForSelector('text=ઘરેથી ઓર્ડર કરો');
     await langSelect.selectOption('hi');
     await page.waitForSelector('text=घर से ऑर्डर करें');
-    results.assertions.push('Multilingual switcher verified (hi, en, gu)');
+    results.assertions.push('All 4 languages verified in browser (hi, en, hi-Latn, gu)');
 
     // Test Large Text & Data Saver toggles
     await page.getByRole('button', { name: /बड़ा अक्षर|Large Text/i }).click();
@@ -188,7 +199,7 @@ async function run() {
     await page.locator('main button:has-text("डालें"), main button:has-text("Add")').first().click();
     await page.waitForSelector('a[href="/cart"] >> text=1', { timeout: 10000 });
 
-    await page.locator('a[href="/cart"]').click();
+    await page.locator('a[href="/cart"]').first().click();
     await page.waitForSelector('text=Kali Much Basmati Rice', { timeout: 10000 });
     await page.locator('button:has-text("ऑर्डर पक्का करें"), button:has-text("Checkout")').click();
     await page.waitForURL(`**/checkout`);
@@ -208,7 +219,12 @@ async function run() {
     await page.screenshot({ path: path.join(SCREENSHOT_DIR, 'customer-order-otp.png'), fullPage: true });
     results.assertions.push(`Customer pickup order ${orderNumber} placed & test payment verified (OTP: ${pickupOtp})`);
 
-    // ─── C. PRIVATE SHOPKEEPER PORTAL (LOGIN -> PACK -> READY -> VERIFY OTP -> POS -> SCANNER) ──
+    // Test Reschedule Pickup on OrderTracking before shopkeeper handover
+    await page.getByRole('button', { name: 'Reschedule Pickup' }).click();
+    await page.waitForSelector('text=Pickup rescheduled to', { timeout: 10000 });
+    results.assertions.push('Customer pickup slot rescheduling verified in browser');
+
+    // ─── C. PRIVATE SHOPKEEPER PORTAL (LOGIN -> PACK -> READY -> VERIFY OTP -> POS -> SCANNER -> PHOTO) ──
     const adminPage = await context.newPage();
     adminPage.on('console', (msg) => {
       if (msg.type() === 'error') results.consoleErrors.push(`[ADMIN] ${msg.text()}`);
@@ -227,10 +243,32 @@ async function run() {
     await adminPage.locator('input[placeholder*="Bag #"]').first().fill('B-14');
     await adminPage.getByRole('button', { name: 'Mark Ready for Pickup' }).first().click();
     await adminPage.waitForSelector('input[placeholder="Enter Pickup OTP or QR Token"]', { timeout: 10000 });
+    await adminPage.getByRole('button', { name: 'Remind' }).first().click();
+    await adminPage.waitForSelector('text=Pickup reminder sent to customer.', { timeout: 10000 });
     await adminPage.locator('input[placeholder="Enter Pickup OTP or QR Token"]').first().fill(pickupOtp.trim());
     await adminPage.getByRole('button', { name: 'Verify & Handover' }).first().click();
     await adminPage.waitForSelector('text=Pickup verified & completed!', { timeout: 10000 });
-    results.assertions.push('Shopkeeper packing, ready status, and OTP verification handover verified in browser');
+    results.assertions.push('Shopkeeper packing, ready status, pickup reminder, and OTP handover verified in browser');
+
+    // Test admin 4-language switcher + real WebP product image upload compression in Admin Portal
+    const adminLangSel = adminPage.locator('select[aria-label="Language"]').first();
+    await adminLangSel.selectOption('gu');
+    await adminPage.waitForSelector('text=નવા ઓર્ડર');
+    await adminLangSel.selectOption('hi');
+    await adminPage.waitForSelector('text=नए ऑर्डर (Orders)');
+    results.assertions.push('Shopkeeper portal multilingual switcher verified (hi, gu)');
+
+    await adminPage.getByRole('button', { name: /नया सामान \/ स्टॉक/i }).click();
+    await adminPage.waitForSelector('text=Capture / Upload Photo', { timeout: 10000 });
+    const tinyPngBase64 = 'iVBORw0KGgoAAAANSUhEUgAAAAoAAAAKCAYAAACNMs+9AAAAFUlEQVR42mNk+M9Qz0AEYBxVSF+FAAhKDveksOjmAAAAAElFTkSuQmCC';
+    await adminPage.locator('input[type="file"][accept="image/*"]').first().setInputFiles({
+      name: 'sample-kirana.png',
+      mimeType: 'image/png',
+      buffer: Buffer.from(tinyPngBase64, 'base64')
+    });
+    await adminPage.waitForSelector('text=Compressed WebP Ready', { timeout: 10000 });
+    await adminPage.screenshot({ path: path.join(SCREENSHOT_DIR, 'admin-products-photo.png'), fullPage: false });
+    results.assertions.push('Shopkeeper product photo WebP compression upload verified in browser');
 
     // Test POS tab
     await adminPage.getByRole('button', { name: /बिल बनाएं \(POS\)/i }).click();

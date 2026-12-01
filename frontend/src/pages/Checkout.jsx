@@ -19,6 +19,7 @@ const Checkout = () => {
 
   const [fulfillmentType, setFulfillmentType] = useState('pickup');
   const [pickupSlot, setPickupSlot] = useState(pickupSlots[0]);
+  const [scheduledDate, setScheduledDate] = useState(new Date().toISOString().slice(0, 10));
   const [familyPickupName, setFamilyPickupName] = useState('');
   const [familyPickupPhone, setFamilyPickupPhone] = useState('');
 
@@ -101,6 +102,21 @@ const Checkout = () => {
         }
       }
 
+      // Always revalidate cached prices, stock & store availability before submitting checkout
+      const { data: reval } = await API.post('/orders/validate-cart', {
+        fulfillmentType,
+        items: cartItems.map((it) => ({
+          product: it.product._id,
+          variantId: it.variantId !== 'default' ? it.variantId : undefined,
+          quantity: it.quantity
+        }))
+      });
+      if (!reval.valid) {
+        setError(reval.issues?.map((x) => x.reason).join(' • ') || 'Basket items or store availability changed. Please review your basket.');
+        setLoading(false);
+        return;
+      }
+
       const payload = {
         orderItems: cartItems.map((it) => ({
           product: it.product._id,
@@ -110,6 +126,7 @@ const Checkout = () => {
         fulfillmentType,
         pickupDetails: fulfillmentType === 'pickup' ? {
           slot: pickupSlot,
+          scheduledDate,
           familyPickupName,
           familyPickupPhone
         } : undefined,
@@ -301,16 +318,33 @@ const Checkout = () => {
 
             {fulfillmentType === 'pickup' ? (
               <div className="space-y-3 pt-2">
-                <label className="block text-sm font-bold">{strings.pickupSlotLabel}</label>
-                <select
-                  value={pickupSlot}
-                  onChange={(e) => setPickupSlot(e.target.value)}
-                  className="w-full min-h-[48px] px-4 rounded-xl border-2 border-emerald-200 font-bold bg-white dark:bg-slate-950"
-                >
-                  {pickupSlots.map((s) => (
-                    <option key={s} value={s}>{s}</option>
-                  ))}
-                </select>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div>
+                    <label className="block text-sm font-bold mb-1">Pickup Date</label>
+                    <input
+                      type="date"
+                      value={scheduledDate}
+                      min={new Date().toISOString().slice(0, 10)}
+                      onChange={(e) => setScheduledDate(e.target.value)}
+                      className="w-full min-h-[48px] px-4 rounded-xl border-2 border-emerald-200 font-bold bg-white dark:bg-slate-950"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-sm font-bold mb-1">{strings.pickupSlotLabel}</label>
+                    <select
+                      value={pickupSlot}
+                      onChange={(e) => setPickupSlot(e.target.value)}
+                      className="w-full min-h-[48px] px-4 rounded-xl border-2 border-emerald-200 font-bold bg-white dark:bg-slate-950"
+                    >
+                      {pickupSlots.map((s) => (
+                        <option key={s} value={s}>{s}</option>
+                      ))}
+                    </select>
+                  </div>
+                </div>
+                <p className="text-xs font-semibold text-emerald-800 bg-emerald-50 p-2.5 rounded-xl">
+                  Store Hours: {storeConfig?.openingHours?.openTime || '07:00'} – {storeConfig?.openingHours?.closeTime || '21:30'} • Est. Express Ready: ~{storeConfig?.pickupConfig?.expressMinutes || 20} mins • {storeConfig?.address?.street || 'Heerapura Main Market'}
+                </p>
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
                   <input
                     type="text"

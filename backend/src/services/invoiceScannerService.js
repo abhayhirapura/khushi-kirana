@@ -1,5 +1,6 @@
 import crypto from 'crypto';
-import * as XLSX from 'xlsx';
+import ExcelJS from 'exceljs';
+import sharp from 'sharp';
 import { toBaseUnitQuantity, toPaise, validateAllowedProduct } from '@khushi/shared';
 import Product from '../models/Product.js';
 import { Supplier, SupplierInvoice } from '../models/Supplier.js';
@@ -93,7 +94,11 @@ export function parseInvoiceText(rawText = '', { documentType = 'kachha_bill' } 
     const line = rawLine.replace(/^\d+[.)]\s+/, '').trim();
     if (!line) continue;
 
-    if (/gstin|gst\s*no/i.test(line)) hasGstin = true;
+    if (/gstin|gst\s*no/i.test(line)) {
+      hasGstin = true;
+      if (/^(?:gstin|gst\s*no)/i.test(line)) continue;
+    }
+    if (/^(?:cgst|sgst|igst|sub\s*total|round\s*off|taxable|terms|thank|authorized|signature)/i.test(line)) continue;
 
     const supMatch = line.match(/^(?:supplier|vendor|from|trader|दुकान|विक्रेता|મહાજન)\s*[:\-]\s*(.+)$/i);
     if (supMatch) {
@@ -233,10 +238,58 @@ export function parseInvoiceText(rawText = '', { documentType = 'kachha_bill' } 
   };
 }
 
-export function parseSpreadsheetBuffer(buffer) {
-  const workbook = XLSX.read(buffer, { type: 'buffer' });
-  const sheet = workbook.Sheets[workbook.SheetNames[0]];
-  const rows = XLSX.utils.sheet_to_json(sheet, { defval: '' });
+function parseCsvLinesToObjects(text = '') {
+  const lines = text.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
+  if (lines.length < 2) return [];
+  const headers = lines[0].split(',').map((h) => h.trim().replace(/^["']|["']$/g, ''));
+  return lines.slice(1).map((line) => {
+    const cols = line.split(',').map((c) => c.trim().replace(/^["']|["']$/g, ''));
+    const obj = {};
+    headers.forEach((h, idx) => { obj[h] = cols[idx] ?? ''; });
+    return obj;
+  });
+}
+
+function unwrapExcelCellValue(val) {
+  if (val === null || val === undefined) return '';
+  if (typeof val === 'object') {
+    if ('result' in val) return val.result ?? '';
+    if ('text' in val) return val.text ?? '';
+    if (Array.isArray(val.richText)) return val.richText.map((r) => r.text).join('');
+  }
+  return val;
+}
+
+export async function parseSpreadsheetBuffer(buffer, fileName = '') {
+  let rows = [];
+  const isCsv = /\.csv$/i.test(fileName) || (!buffer.slice(0, 4).equals(Buffer.from([0x50, 0x4b, 0x03, 0x04])) && /^[^,\n]+,[^,\n]+/.test(buffer.toString('utf8', 0, 200)));
+
+  if (isCsv) {
+    rows = parseCsvLinesToObjects(buffer.toString('utf8'));
+  } else {
+    const workbook = new ExcelJS.Workbook();
+    await workbook.xlsx.load(buffer);
+    const worksheet = workbook.worksheets[0];
+    if (worksheet) {
+      const headers = [];
+      worksheet.eachRow((row, rowNumber) => {
+        const vals = [];
+        for (let i = 1; i <= row.cellCount; i++) {
+          vals.push(unwrapExcelCellValue(row.getCell(i).value));
+        }
+        if (rowNumber === 1) {
+          vals.forEach((v, idx) => { headers[idx] = String(v || `col_${idx}`).trim(); });
+        } else {
+          const obj = {};
+          headers.forEach((h, idx) => { obj[h] = vals[idx] ?? ''; });
+          if (Object.values(obj).some((v) => String(v).trim() !== '')) {
+            rows.push(obj);
+          }
+        }
+      });
+    }
+  }
+
   return rows.map((r) => {
     const name = String(r.name || r.Name || r.Product || r.item || r.Item || '').trim();
     const qty = Number(r.quantity ?? r.Quantity ?? r.qty ?? r.Qty ?? 0);
@@ -271,10 +324,26 @@ function extractTextFromSimplePdfBuffer(buffer) {
     .join('\n');
 }
 
+export async function preprocessImageForOcr(buffer) {
+  try {
+    return await sharp(buffer)
+      .rotate()
+      .resize({ width: 1600, withoutEnlargement: false })
+      .grayscale()
+      .normalize()
+      .sharpen()
+      .png()
+      .toBuffer();
+  } catch {
+    return buffer;
+  }
+}
+
 export async function runImageOcr(buffer) {
   try {
+    const preprocessed = await preprocessImageForOcr(buffer);
     const Tesseract = await import('tesseract.js');
-    const result = await Tesseract.recognize(buffer, 'eng+hin');
+    const result = await Tesseract.recognize(preprocessed, 'eng+hin');
     return result?.data?.text || '';
   } catch (err) {
     console.warn('[OCR_FALLBACK]', err.message);
@@ -316,8 +385,8 @@ export async function processSupplierDocument({
 
   if (!aiResult && !extractedText && fileBuffer) {
     if (/\.(xlsx|xls|csv)$/i.test(fileName)) {
-      structuredItems = parseSpreadsheetBuffer(fileBuffer);
-      providerUsed = 'xlsx_deterministic_parser';
+      structuredItems = await parseSpreadsheetBuffer(fileBuffer, fileName);
+      providerUsed = 'exceljs_deterministic_parser';
     } else if (/\.pdf$/i.test(fileName)) {
       extractedText = extractTextFromSimplePdfBuffer(fileBuffer);
       providerUsed = 'pdf_text_deterministic';

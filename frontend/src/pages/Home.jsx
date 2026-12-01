@@ -36,6 +36,14 @@ const Home = ({ searchQuery, onOpenAssistant }) => {
   const [requestName, setRequestName] = useState('');
   const [requestMsg, setRequestMsg] = useState('');
 
+  const [refreshTick, setRefreshTick] = useState(0);
+
+  useEffect(() => {
+    const onSync = () => setRefreshTick((t) => t + 1);
+    window.addEventListener('kk:catalog-sync', onSync);
+    return () => window.removeEventListener('kk:catalog-sync', onSync);
+  }, []);
+
   useEffect(() => {
     setPage(1);
   }, [category, subcategory, searchQuery, sort, qualityGrade, inStockOnly]);
@@ -64,7 +72,7 @@ const Home = ({ searchQuery, onOpenAssistant }) => {
 
     const timer = setTimeout(fetchProducts, 150);
     return () => clearTimeout(timer);
-  }, [category, subcategory, searchQuery, sort, qualityGrade, inStockOnly, page]);
+  }, [page, category, subcategory, searchQuery, sort, qualityGrade, inStockOnly, refreshTick]);
 
   const handleCategoryChange = (cat) => {
     setCategory(cat);

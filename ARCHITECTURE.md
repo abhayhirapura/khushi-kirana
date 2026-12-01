@@ -36,3 +36,6 @@ khushi/
 5. **Payment Security & Test/Live Mode**:
    - `PAYMENT_MODE=test` allows safe simulated test verification ONLY when explicitly in `test` mode and never in `live` mode.
    - `PAYMENT_MODE=live` requires real `RAZORPAY_KEY_ID`, `RAZORPAY_KEY_SECRET`, and `RAZORPAY_WEBHOOK_SECRET`, verifying HMAC-SHA256 signatures and webhook idempotency.
+6. **Media Optimization, Real-Time SSE & Rural Performance**:
+   - `mediaService.js` validates uploaded product photos via Sharp magic bytes, strips EXIF data, and outputs compressed WebP (`800×800` & `320×320` thumbnails).
+   - Server-Sent Events (`/api/events/stream`) alongside Socket.IO push live store/price/order updates, backed by `POST /api/orders/validate-cart`, Express `compression()`, React `lazy()` route code-splitting, and mobile GET retry backoff.

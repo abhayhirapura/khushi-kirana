@@ -2,19 +2,31 @@ import React, { useEffect, useState } from 'react';
 import { useParams, Link } from 'react-router-dom';
 import API from '../services/api.js';
 import { useStore } from '../context/StoreContext.jsx';
-import { ArrowLeft, QrCode, Printer, XCircle, CheckCircle2, Clock } from 'lucide-react';
+import {
+  ArrowLeft, QrCode, Printer, XCircle, CheckCircle2, Clock,
+  Volume2, CalendarClock, AlertTriangle, Phone, MessageCircle, Users
+} from 'lucide-react';
 
 const OrderTracking = () => {
   const { id } = useParams();
-  const { strings } = useStore();
+  const { strings, storeConfig, speakText } = useStore();
   const [order, setOrder] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
+  const [rescheduleSlot, setRescheduleSlot] = useState('');
+  const [rescheduleDate, setRescheduleDate] = useState('');
+  const [actionMsg, setActionMsg] = useState('');
 
   const fetchOrder = async () => {
     try {
       const { data } = await API.get(`/orders/${id}`);
       setOrder(data);
+      if (!rescheduleSlot && data?.pickupDetails?.slot) {
+        setRescheduleSlot(data.pickupDetails.slot);
+      }
+      if (!rescheduleDate && data?.pickupDetails?.scheduledDate) {
+        setRescheduleDate(data.pickupDetails.scheduledDate);
+      }
     } catch (err) {
       setError(err.response?.data?.message || 'Unable to load order');
     } finally {
@@ -25,7 +37,25 @@ const OrderTracking = () => {
   useEffect(() => {
     fetchOrder();
     const timer = setInterval(fetchOrder, 8000);
-    return () => clearInterval(timer);
+    const apiBase = import.meta.env.VITE_API_URL || '/api';
+    let es;
+    try {
+      es = new EventSource(`${apiBase}/events/stream?role=customer`);
+      es.addEventListener('order:status', (ev) => {
+        try {
+          const payload = JSON.parse(ev.data);
+          if (payload.orderId === id) fetchOrder();
+        } catch {
+          // ignore
+        }
+      });
+    } catch {
+      // ignore SSE failures
+    }
+    return () => {
+      clearInterval(timer);
+      if (es) es.close();
+    };
   }, [id]);
 
   const handleCancel = async () => {
@@ -33,8 +63,54 @@ const OrderTracking = () => {
     try {
       const { data } = await API.post(`/orders/${id}/cancel`, { reason: 'Cancelled by customer' });
       setOrder(data);
+      setActionMsg('Order cancelled and any eligible inventory/refund updated.');
     } catch (err) {
       alert(err.response?.data?.message || 'Unable to cancel');
+    }
+  };
+
+  const handleOpenInvoice = async () => {
+    try {
+      const { data } = await API.get(`/orders/${id}/invoice`, {
+        params: { format: 'html' },
+        responseType: 'text'
+      });
+      const win = window.open('', '_blank');
+      if (win) {
+        win.document.open();
+        win.document.write(data);
+        win.document.close();
+      } else {
+        window.print();
+      }
+    } catch {
+      window.print();
+    }
+  };
+
+  const handleReschedule = async (e) => {
+    e.preventDefault();
+    setActionMsg('');
+    try {
+      const { data } = await API.put(`/orders/${id}/reschedule-pickup`, {
+        slot: rescheduleSlot,
+        scheduledDate: rescheduleDate
+      });
+      setOrder(data);
+      setActionMsg(`Pickup rescheduled to ${data.pickupDetails?.slot} (${data.pickupDetails?.scheduledDate}).`);
+    } catch (err) {
+      setActionMsg(err.response?.data?.message || 'Unable to reschedule pickup');
+    }
+  };
+
+  const handlePartialResponse = async (approve) => {
+    setActionMsg('');
+    try {
+      const { data } = await API.post(`/orders/${id}/partial-response`, { approve });
+      setOrder(data);
+      setActionMsg(approve ? 'Partial fulfilment approved and bill adjusted.' : 'Order cancelled per your decision.');
+    } catch (err) {
+      setActionMsg(err.response?.data?.message || 'Could not submit decision');
     }
   };
 
@@ -52,6 +128,13 @@ const OrderTracking = () => {
   const deliverySteps = ['placed', 'confirmed', 'packing', 'out_for_delivery', 'delivered'];
   const steps = order.fulfillmentType === 'delivery' ? deliverySteps : pickupSteps;
   const activeIdx = steps.indexOf(order.fulfillmentStatus);
+  const pickupSlots = storeConfig?.pickupConfig?.slots || ['Express (15-25 mins)', 'Morning (08:00 AM - 11:00 AM)', 'Afternoon (11:00 AM - 03:00 PM)', 'Evening (04:00 PM - 08:30 PM)'];
+
+  const handleSpeakOrderSummary = () => {
+    const otpText = order.pickupDetails?.pickupOtp ? ` आपका पिकअप ओटीपी ${order.pickupDetails.pickupOtp.split('').join(' ')} है।` : '';
+    const msg = `ऑर्डर नंबर ${order.orderNumber} की स्थिति ${order.fulfillmentStatus.replace(/_/g, ' ')} है। कुल राशि ${((order.pricing?.totalPayablePaise || 0) / 100).toFixed(0)} रुपये।${otpText}`;
+    speakText(msg);
+  };
 
   return (
     <div className="max-w-4xl mx-auto px-4 py-8 space-y-6">
@@ -59,14 +142,59 @@ const OrderTracking = () => {
         <Link to="/profile?tab=orders" className="inline-flex items-center gap-2 font-bold text-emerald-700 min-h-[44px]">
           <ArrowLeft className="w-4 h-4" /> Back to {strings.myOrders}
         </Link>
-        <button
-          type="button"
-          onClick={() => window.print()}
-          className="min-h-[44px] px-4 rounded-xl border-2 border-emerald-200 font-bold text-sm flex items-center gap-2 print:hidden"
-        >
-          <Printer className="w-4 h-4" /> {strings.downloadInvoice}
-        </button>
+        <div className="flex flex-wrap items-center gap-2 print:hidden">
+          <button
+            type="button"
+            onClick={handleSpeakOrderSummary}
+            className="min-h-[44px] px-4 rounded-xl bg-emerald-50 border-2 border-emerald-200 font-bold text-sm text-emerald-800 flex items-center gap-1.5"
+          >
+            <Volume2 className="w-4 h-4" /> सुनें
+          </button>
+          <button
+            type="button"
+            onClick={handleOpenInvoice}
+            className="min-h-[44px] px-4 rounded-xl border-2 border-emerald-200 font-bold text-sm flex items-center gap-2"
+          >
+            <Printer className="w-4 h-4" /> {strings.downloadInvoice}
+          </button>
+        </div>
       </div>
+
+      {actionMsg && (
+        <div className="p-3.5 rounded-2xl bg-emerald-50 border-2 border-emerald-300 text-emerald-900 font-bold text-sm">
+          {actionMsg}
+        </div>
+      )}
+
+      {/* Pending Partial Fulfilment Customer Decision */}
+      {order.partialFulfilmentProposal?.status === 'pending_customer_approval' && (
+        <div className="p-5 rounded-3xl bg-amber-50 border-2 border-amber-400 space-y-3">
+          <div className="flex items-center gap-2 font-black text-amber-900">
+            <AlertTriangle className="w-5 h-5 text-amber-600" />
+            <span>Shopkeeper Partial Fulfilment Request</span>
+          </div>
+          <p className="text-sm font-bold text-amber-800">{order.partialFulfilmentProposal.note}</p>
+          <p className="text-sm font-black text-slate-900">
+            Adjusted Payable Total: ₹{((order.partialFulfilmentProposal.adjustedTotalPaise || 0) / 100).toFixed(2)}
+          </p>
+          <div className="flex flex-wrap gap-3">
+            <button
+              type="button"
+              onClick={() => handlePartialResponse(true)}
+              className="min-h-[44px] px-5 rounded-xl bg-emerald-600 text-white font-black text-sm"
+            >
+              Approve & Continue
+            </button>
+            <button
+              type="button"
+              onClick={() => handlePartialResponse(false)}
+              className="min-h-[44px] px-5 rounded-xl bg-white border-2 border-red-300 text-red-700 font-black text-sm"
+            >
+              Decline & Cancel Order
+            </button>
+          </div>
+        </div>
+      )}
 
       <div className="bg-white dark:bg-slate-900 rounded-3xl border-2 border-emerald-100 p-6 space-y-5 shadow-sm">
         <div className="flex flex-wrap justify-between gap-4 border-b pb-4">
@@ -88,14 +216,24 @@ const OrderTracking = () => {
         {/* Ready for Pickup / Pickup OTP & QR */}
         {order.fulfillmentType === 'pickup' && order.fulfillmentStatus !== 'cancelled' && (
           <div className="p-5 rounded-2xl bg-emerald-50 dark:bg-emerald-950/30 border-2 border-emerald-200 flex flex-col sm:flex-row items-center justify-between gap-4">
-            <div>
+            <div className="space-y-1">
               <h2 className="text-lg font-black text-emerald-800 dark:text-emerald-300">
                 {order.fulfillmentStatus === 'ready_for_pickup' ? strings.readyForPickup : strings.showOtpAtShop}
               </h2>
-              <p className="text-sm font-bold mt-1">Slot: {order.pickupDetails?.slot}</p>
+              <p className="text-sm font-bold">
+                Slot: {order.pickupDetails?.slot} {order.pickupDetails?.scheduledDate ? `(${order.pickupDetails.scheduledDate})` : ''}
+              </p>
               {order.pickupDetails?.bagNumber && (
                 <p className="text-sm font-black text-emerald-700">Bag Number: #{order.pickupDetails.bagNumber}</p>
               )}
+              {order.pickupDetails?.familyPickupName && (
+                <p className="text-xs font-bold text-slate-700 flex items-center gap-1">
+                  <Users className="w-3.5 h-3.5" /> Family Collector: {order.pickupDetails.familyPickupName} ({order.pickupDetails.familyPickupPhone})
+                </p>
+              )}
+              <p className="text-xs text-slate-600">
+                {storeConfig?.storeName || 'Khushi Kirana'} • {storeConfig?.address?.street || 'Heerapura Main Market'}, {storeConfig?.address?.city || 'Jaipur'} ({storeConfig?.openingHours?.openTime || '07:00'} - {storeConfig?.openingHours?.closeTime || '21:30'})
+              </p>
             </div>
             <div className="bg-white dark:bg-slate-900 px-6 py-4 rounded-2xl border-2 border-emerald-500 text-center">
               <div className="text-[11px] font-black text-slate-500 uppercase">PICKUP OTP</div>
@@ -105,6 +243,31 @@ const OrderTracking = () => {
               </div>
             </div>
           </div>
+        )}
+
+        {/* Pickup Reschedule Control */}
+        {order.fulfillmentType === 'pickup' && ['placed', 'confirmed', 'packing', 'ready_for_pickup'].includes(order.fulfillmentStatus) && (
+          <form onSubmit={handleReschedule} className="p-4 rounded-2xl bg-slate-50 dark:bg-slate-800/60 border flex flex-wrap items-center gap-3 print:hidden">
+            <CalendarClock className="w-5 h-5 text-emerald-700 shrink-0" />
+            <input
+              type="date"
+              value={rescheduleDate}
+              onChange={(e) => setRescheduleDate(e.target.value)}
+              className="min-h-[44px] px-3 rounded-xl border bg-white dark:bg-slate-900 text-sm font-bold"
+            />
+            <select
+              value={rescheduleSlot}
+              onChange={(e) => setRescheduleSlot(e.target.value)}
+              className="min-h-[44px] px-3 rounded-xl border bg-white dark:bg-slate-900 text-sm font-bold flex-1 min-w-[180px]"
+            >
+              {pickupSlots.map((s) => (
+                <option key={s} value={s}>{s}</option>
+              ))}
+            </select>
+            <button type="submit" className="min-h-[44px] px-4 rounded-xl bg-emerald-700 text-white font-bold text-sm">
+              Reschedule Pickup
+            </button>
+          </form>
         )}
 
         {/* Progress Timeline */}
@@ -154,15 +317,35 @@ const OrderTracking = () => {
           </div>
         </div>
 
-        {['placed', 'confirmed', 'packing', 'ready_for_pickup'].includes(order.fulfillmentStatus) && (
-          <button
-            type="button"
-            onClick={handleCancel}
-            className="min-h-[44px] px-5 rounded-xl border-2 border-red-200 text-red-600 font-bold text-sm flex items-center gap-2 print:hidden"
-          >
-            <XCircle className="w-4 h-4" /> {strings.cancelOrder}
-          </button>
-        )}
+        <div className="flex flex-wrap items-center justify-between gap-3 pt-2 print:hidden">
+          {['placed', 'confirmed', 'packing', 'ready_for_pickup'].includes(order.fulfillmentStatus) && (
+            <button
+              type="button"
+              onClick={handleCancel}
+              className="min-h-[44px] px-5 rounded-xl border-2 border-red-200 text-red-600 font-bold text-sm flex items-center gap-2"
+            >
+              <XCircle className="w-4 h-4" /> {strings.cancelOrder}
+            </button>
+          )}
+          <div className="flex flex-wrap gap-2">
+            <a
+              href={`tel:${(storeConfig?.phone || '+919876543210').replace(/\s+/g, '')}`}
+              className="min-h-[44px] px-4 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-800 font-bold text-sm flex items-center gap-1.5"
+            >
+              <Phone className="w-4 h-4" /> Call Shopkeeper
+            </a>
+            {storeConfig?.whatsappNumber && (
+              <a
+                href={`https://wa.me/${storeConfig.whatsappNumber.replace(/\D/g, '')}?text=${encodeURIComponent(`Order ${order.orderNumber} help`)}`}
+                target="_blank"
+                rel="noreferrer"
+                className="min-h-[44px] px-4 rounded-xl bg-green-600 text-white font-bold text-sm flex items-center gap-1.5"
+              >
+                <MessageCircle className="w-4 h-4" /> WhatsApp
+              </a>
+            )}
+          </div>
+        </div>
       </div>
     </div>
   );

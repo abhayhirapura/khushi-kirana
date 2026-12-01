@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { ALLOWED_CATEGORIES, ALLOWED_SUBCATEGORIES } from '@khushi/shared';
 import AdminAPI from '../api.js';
-import { Plus, Sparkles, AlertTriangle, Package } from 'lucide-react';
+import { Plus, Sparkles, AlertTriangle, Camera, Mic, Upload, Lock, Unlock, Eye, EyeOff } from 'lucide-react';
 
 export default function ProductsInventoryPanel({ products, inventoryAnalytics, onRefresh }) {
   const [name, setName] = useState('');
@@ -15,7 +15,10 @@ export default function ProductsInventoryPanel({ products, inventoryAnalytics, o
   const [mrp, setMrp] = useState('100');
   const [barcode, setBarcode] = useState('');
   const [image, setImage] = useState('');
+  const [uploadStats, setUploadStats] = useState(null);
+  const [cropSquare, setCropSquare] = useState(true);
   const [catPreview, setCatPreview] = useState(null);
+  const [searchFilter, setSearchFilter] = useState('');
   const [msg, setMsg] = useState('');
 
   const handleAutoCategorize = async () => {
@@ -28,6 +31,70 @@ export default function ProductsInventoryPanel({ products, inventoryAnalytics, o
       setSubcategory(data.subcategory);
     } catch (err) {
       setCatPreview(err.response?.data || { prohibited: true, reason: 'Prohibited item' });
+    }
+  };
+
+  const handleVoiceProductFill = () => {
+    const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+    if (!SpeechRecognition) {
+      setMsg('Voice input is not supported in this browser.');
+      return;
+    }
+    const rec = new SpeechRecognition();
+    rec.lang = 'hi-IN';
+    rec.onresult = (ev) => {
+      const spoken = ev.results[0]?.[0]?.transcript || '';
+      const qtyMatch = spoken.match(/(\d+(?:\.\d+)?)\s*(kg|kilo|g|gm|l|ltr|litre|ml|pcs?|किलो|लीटर)/i);
+      const rateMatch = spoken.match(/(?:₹|rs\.?|rupaye|price|rate|में)\s*(\d+(?:\.\d+)?)|(\d+(?:\.\d+)?)\s*(?:₹|rs\.?|rupaye)/i);
+      if (qtyMatch) setStockQty(qtyMatch[1]);
+      if (rateMatch) setPurchaseCost(rateMatch[1] || rateMatch[2]);
+      setName(spoken.replace(/(\d+(?:\.\d+)?)\s*(kg|kilo|g|gm|l|ltr|litre|ml|pcs?|किलो|लीटर)/gi, '').trim() || spoken);
+      setMsg(`Voice filled: "${spoken}"`);
+    };
+    rec.start();
+  };
+
+  const handleImageFileUpload = async (file, targetProductId = null) => {
+    if (!file) return;
+    setMsg('');
+    try {
+      const formData = new FormData();
+      formData.append('image', file);
+      formData.append('cropSquare', String(cropSquare));
+      if (targetProductId) {
+        formData.append('productId', targetProductId);
+        formData.append('setPrimary', 'true');
+      }
+      const { data } = await AdminAPI.post('/admin/products/upload-image', formData, {
+        headers: { 'Content-Type': 'multipart/form-data' }
+      });
+      if (!targetProductId) {
+        setImage(data.url);
+        setUploadStats(data);
+        setMsg(`Image compressed to ${data.format.toUpperCase()} (${(data.sizeBytes / 1024).toFixed(1)} KB, saved ${data.savingsPercent}%)`);
+      } else {
+        setMsg('Product photograph updated and compressed to WebP.');
+        onRefresh();
+      }
+    } catch (err) {
+      setMsg(err.response?.data?.message || 'Image upload failed');
+    }
+  };
+
+  const handleBulkSpreadsheetUpload = async (e) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setMsg('');
+    try {
+      const formData = new FormData();
+      formData.append('file', file);
+      const { data } = await AdminAPI.post('/admin/products/bulk-import', formData, {
+        headers: { 'Content-Type': 'multipart/form-data' }
+      });
+      setMsg(`Bulk import: ${data.createdCount} added, ${data.rejectedCount} prohibited/skipped.`);
+      onRefresh();
+    } catch (err) {
+      setMsg(err.response?.data?.message || 'Bulk import failed');
     }
   };
 
@@ -47,12 +114,15 @@ export default function ProductsInventoryPanel({ products, inventoryAnalytics, o
         price: Number(sellingPrice),
         mrp: Number(mrp),
         barcode: barcode || undefined,
-        image: image || undefined
+        image: image || undefined,
+        images: image ? [image] : []
       });
       setMsg(`Product "${name}" published successfully!`);
       setName('');
       setBrand('');
       setBarcode('');
+      setImage('');
+      setUploadStats(null);
       setCatPreview(null);
       onRefresh();
     } catch (err) {
@@ -60,15 +130,35 @@ export default function ProductsInventoryPanel({ products, inventoryAnalytics, o
     }
   };
 
+  const toggleProductField = async (p, patch) => {
+    await AdminAPI.put(`/admin/products/${p._id}`, patch);
+    onRefresh();
+  };
+
+  const filteredProducts = products.filter((p) => {
+    if (!searchFilter.trim()) return true;
+    const q = searchFilter.toLowerCase();
+    return p.name?.toLowerCase().includes(q) || p.brand?.toLowerCase().includes(q) || p.barcode?.includes(q) || p.subcategory?.toLowerCase().includes(q);
+  });
+
   return (
     <div className="space-y-6">
       {/* No-Code Product Entry */}
       <form onSubmit={handleCreateProduct} className="bg-white rounded-2xl border-2 border-emerald-100 p-5 space-y-4">
         <div className="flex items-center justify-between flex-wrap gap-2">
           <h2 className="text-lg font-black flex items-center gap-2"><Plus className="w-5 h-5 text-emerald-600" /> नया सामान जोड़ें (No-Code Product Entry)</h2>
-          <button type="button" onClick={handleAutoCategorize} className="min-h-[40px] px-4 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-800 font-bold text-xs flex items-center gap-1.5">
-            <Sparkles className="w-4 h-4" /> Auto-Categorize
-          </button>
+          <div className="flex flex-wrap gap-2">
+            <button type="button" onClick={handleVoiceProductFill} className="min-h-[40px] px-3 rounded-xl bg-amber-50 border border-amber-200 text-amber-900 font-bold text-xs flex items-center gap-1.5">
+              <Mic className="w-4 h-4" /> Voice Fill
+            </button>
+            <button type="button" onClick={handleAutoCategorize} className="min-h-[40px] px-3 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-800 font-bold text-xs flex items-center gap-1.5">
+              <Sparkles className="w-4 h-4" /> Auto-Categorize
+            </button>
+            <label className="min-h-[40px] px-3 rounded-xl bg-slate-100 border border-slate-200 text-slate-800 font-bold text-xs flex items-center gap-1.5 cursor-pointer">
+              <Upload className="w-4 h-4" /> Bulk Excel/CSV
+              <input type="file" accept=".xlsx,.csv" onChange={handleBulkSpreadsheetUpload} className="hidden" />
+            </label>
+          </div>
         </div>
 
         {catPreview?.prohibited && (
@@ -92,7 +182,21 @@ export default function ProductsInventoryPanel({ products, inventoryAnalytics, o
             {(ALLOWED_SUBCATEGORIES[category] || []).map((s) => <option key={s} value={s}>{s}</option>)}
           </select>
 
-          <input type="url" placeholder="Photo URL (Optional)" value={image} onChange={(e) => setImage(e.target.value)} className="min-h-[44px] px-3 rounded-xl border" />
+          <div className="flex items-center gap-2">
+            <label className="flex-1 min-h-[44px] px-3 rounded-xl border-2 border-dashed border-emerald-300 bg-emerald-50/40 font-bold text-xs flex items-center justify-center gap-1.5 cursor-pointer text-emerald-900">
+              <Camera className="w-4 h-4" /> Capture / Upload Photo
+              <input
+                type="file"
+                accept="image/*"
+                capture="environment"
+                onChange={(e) => handleImageFileUpload(e.target.files?.[0])}
+                className="hidden"
+              />
+            </label>
+            <label className="text-[11px] font-bold flex items-center gap-1 text-slate-600">
+              <input type="checkbox" checked={cropSquare} onChange={(e) => setCropSquare(e.target.checked)} /> Crop 1:1
+            </label>
+          </div>
 
           <div className="flex gap-2">
             <input type="number" required placeholder="Stock Qty" value={stockQty} onChange={(e) => setStockQty(e.target.value)} className="flex-1 min-h-[44px] px-3 rounded-xl border font-bold" />
@@ -111,6 +215,16 @@ export default function ProductsInventoryPanel({ products, inventoryAnalytics, o
             <input type="number" required placeholder="MRP (₹)" value={mrp} onChange={(e) => setMrp(e.target.value)} className="w-24 min-h-[44px] px-3 rounded-xl border" />
           </div>
         </div>
+
+        {image && (
+          <div className="flex items-center gap-3 p-3 rounded-xl bg-emerald-50 border border-emerald-200">
+            <img src={image} alt="Uploaded preview" className="w-16 h-16 rounded-lg object-cover border" />
+            <div className="text-xs font-bold text-emerald-900">
+              <div>Compressed WebP Ready ({uploadStats ? `${uploadStats.width}×${uploadStats.height}` : ''})</div>
+              <button type="button" onClick={() => { setImage(''); setUploadStats(null); }} className="text-red-600 underline mt-1">Remove Photo</button>
+            </div>
+          </div>
+        )}
 
         <button type="submit" className="min-h-[48px] px-6 rounded-xl bg-emerald-600 text-white font-black">
           Save & Publish Kirana Item
@@ -136,33 +250,73 @@ export default function ProductsInventoryPanel({ products, inventoryAnalytics, o
         </div>
       )}
 
-      {/* Catalog List (with Private Cost & Margin visible ONLY to Shopkeeper) */}
-      <div className="bg-white rounded-2xl border border-slate-200 overflow-x-auto">
-        <table className="w-full text-sm text-left">
-          <thead className="bg-slate-50 text-xs uppercase text-slate-500">
-            <tr>
-              <th className="p-3">Product</th>
-              <th className="p-3">Category</th>
-              <th className="p-3">Shared Stock</th>
-              <th className="p-3">Purchase Cost</th>
-              <th className="p-3">Selling Price</th>
-            </tr>
-          </thead>
-          <tbody>
-            {products.slice(0, 40).map((p) => (
-              <tr key={p._id} className="border-t">
-                <td className="p-3 font-bold flex items-center gap-2">
-                  <Package className="w-4 h-4 text-emerald-600 shrink-0" />
-                  <span>{p.name}</span>
-                </td>
-                <td className="p-3 text-xs">{p.category} • {p.subcategory}</td>
-                <td className="p-3 font-bold">{p.baseInventoryQty} {p.baseUnit}</td>
-                <td className="p-3 text-slate-600">₹{((p.purchaseCostPaise || 0) / 100).toFixed(2)}</td>
-                <td className="p-3 font-black text-emerald-700">₹{((p.sellingPricePaise || 0) / 100).toFixed(2)}</td>
+      {/* Search & Catalog Table */}
+      <div className="bg-white rounded-2xl border border-slate-200 overflow-hidden">
+        <div className="p-3 border-b bg-slate-50 flex flex-wrap items-center justify-between gap-2">
+          <span className="font-black text-sm">Catalog ({filteredProducts.length})</span>
+          <input
+            type="text"
+            value={searchFilter}
+            onChange={(e) => setSearchFilter(e.target.value)}
+            placeholder="Filter by product, brand, or barcode..."
+            className="min-h-[40px] px-3 rounded-xl border bg-white text-sm w-full sm:w-72"
+          />
+        </div>
+        <div className="overflow-x-auto">
+          <table className="w-full text-sm text-left">
+            <thead className="bg-slate-50 text-xs uppercase text-slate-500">
+              <tr>
+                <th className="p-3">Product</th>
+                <th className="p-3">Category</th>
+                <th className="p-3">Shared Stock</th>
+                <th className="p-3">Purchase Cost</th>
+                <th className="p-3">Selling Price</th>
+                <th className="p-3">Photo / Controls</th>
               </tr>
-            ))}
-          </tbody>
-        </table>
+            </thead>
+            <tbody>
+              {filteredProducts.slice(0, 40).map((p) => (
+                <tr key={p._id} className="border-t">
+                  <td className="p-3 font-bold flex items-center gap-2">
+                    <img src={p.image || '/images/kirana-default.svg'} alt="" className="w-9 h-9 rounded-lg object-cover bg-slate-100 shrink-0" />
+                    <div>
+                      <div>{p.name}</div>
+                      {p.catalogSource === 'seed' && <span className="text-[10px] px-1.5 py-0.5 rounded bg-amber-100 text-amber-800">Sample</span>}
+                    </div>
+                  </td>
+                  <td className="p-3 text-xs">{p.category} • {p.subcategory}</td>
+                  <td className="p-3 font-bold">{p.baseInventoryQty} {p.baseUnit}</td>
+                  <td className="p-3 text-slate-600">₹{((p.purchaseCostPaise || 0) / 100).toFixed(2)}</td>
+                  <td className="p-3 font-black text-emerald-700">₹{((p.sellingPricePaise || 0) / 100).toFixed(2)}</td>
+                  <td className="p-3">
+                    <div className="flex items-center gap-1.5">
+                      <label className="p-2 rounded-lg bg-emerald-50 text-emerald-800 cursor-pointer" title="Upload Photo">
+                        <Camera className="w-4 h-4" />
+                        <input type="file" accept="image/*" onChange={(e) => handleImageFileUpload(e.target.files?.[0], p._id)} className="hidden" />
+                      </label>
+                      <button
+                        type="button"
+                        onClick={() => toggleProductField(p, { priceLocked: !p.priceLocked })}
+                        title="Toggle Price Lock"
+                        className={`p-2 rounded-lg ${p.priceLocked ? 'bg-amber-100 text-amber-800' : 'bg-slate-100 text-slate-600'}`}
+                      >
+                        {p.priceLocked ? <Lock className="w-4 h-4" /> : <Unlock className="w-4 h-4" />}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => toggleProductField(p, { isPublished: !p.isPublished })}
+                        title="Toggle Visibility"
+                        className={`p-2 rounded-lg ${p.isPublished ? 'bg-emerald-100 text-emerald-800' : 'bg-red-100 text-red-700'}`}
+                      >
+                        {p.isPublished ? <Eye className="w-4 h-4" /> : <EyeOff className="w-4 h-4" />}
+                      </button>
+                    </div>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
       </div>
     </div>
   );

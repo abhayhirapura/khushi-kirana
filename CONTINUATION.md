@@ -1,29 +1,20 @@
 # Khushi Kirana — Continuation Log
 
-## Phase 2 Completed State (`dev/production-upgrade`)
-- Audited full codebase against original master prompt and documented gaps in `REQUIREMENTS_GAP_REPORT.md`.
-- Implemented `aiProviderAdapter.js` (configurable `gemini` / `openai` / `deterministic`), Devanagari/Gujarati numeral normalization, PDF text extraction, partial fulfilment proposal & customer approval, downloadable GST/retail invoice endpoint, back-in-stock alerts, customer data export/account deletion, and supplier purchase orders/payments.
-- Replaced external Unsplash URLs with 12 self-hosted XML-safe kirana SVG assets served by backend `/images` and web `public/images`, expanded catalog to **166 products / 763 variants** (`isSampleInventory` badge on seed items).
-- Translated remaining English strings across `frontend` (`hi`, `en`, `hi-Latn`, `gu`), fixed sticky search suggestions on route change, and added Advanced Mode panels (`AdvancedOpsPanel.jsx`) to `admin-web`.
-- Completed modular TypeScript screens in `mobile-customer` and `mobile-shopkeeper`, installed dependencies, and verified `tsc --noEmit` (0 errors on both).
-- Verified `npm test --prefix backend` (**23/23 passed**), `node tests/browser-e2e.mjs` (**Playwright Chromium E2E + 320–768px zero-overflow + 0 console/image errors**), and production builds for `frontend` & `admin-web`.
-- Kept `main` branch completely untouched.
+## Phase 3 Completed State (`dev/production-upgrade`)
+- Replaced `xlsx` (unfixable high CVEs) with `exceljs`; installed `compression` and `sharp`; ran non-breaking `npm audit fix` leaving `0` critical / `0` high vulnerabilities in `backend --omit=dev` and `0` in `admin-web`.
+- Added real **Product Image Upload & WebP Compression** (`mediaService.js` + `POST /api/admin/products/upload-image` + Sharp magic-byte validation + `800×800` & `320×320` thumbnails + camera/gallery UI in `admin-web` & `mobile-shopkeeper`).
+- Added real-time **SSE (`/api/events/stream`)** alongside Socket.IO, pre-checkout **`POST /api/orders/validate-cart`** revalidation, pickup reminders (`POST /api/admin/orders/:id/remind-pickup`), pickup rescheduling UI, partial fulfilment customer approval/decline UI, downloadable printable HTML/JSON invoices, `🔊 सुनें` spoken status (`speechSynthesis`), mobile bottom navigation bar, and React `lazy()` route code-splitting (`352.14 kB` entry).
+- Added Sharp grayscale/normalize/sharpen preprocessing before Tesseract OCR, AI timeouts/retry/daily quota tracking in `aiProviderAdapter.js`, filtered invoice metadata (`GSTIN:` etc.) cleanly, and verified `>=95%` printed & handwritten synthetic extraction accuracy.
+- Added `metro.config.js` monorepo resolution + Node runtime tests in both `mobile-customer` and `mobile-shopkeeper`, verified `tsc --noEmit` (0 errors), `3/3` runtime tests each, and compiled genuine Android Hermes `.hbc` bundles (`2.25 MB` & `2.17 MB`).
+- Verified `npm test --prefix backend` (**24/24 passed**), `node tests/browser-e2e.mjs` (**14/14 Playwright assertions passed across 320–768px & desktop, 0 console/image errors, `1183ms` initial load**), and clean Vite production builds.
+- See `PHASE_3_REPORT.md` for full traceability matrix, blockers (`JDK 17` missing locally -> `brew install openjdk@17`), and operating costs.
 
 ## Exact Local Run Commands
 ```bash
-# 1. Seed local MongoDB (127.0.0.1:27017)
 MONGODB_URI=mongodb://127.0.0.1:27017/khushi node backend/src/seeder.js --with-demo-accounts
-
-# 2. Start Backend + Customer Web (5173) + Private Shopkeeper Portal (5174)
 MONGODB_URI=mongodb://127.0.0.1:27017/khushi npm run dev
-
-# 3. Run Mobile Apps (Expo)
-npm start --prefix mobile-customer
-npm start --prefix mobile-shopkeeper
-
-# 4. Run All Tests & Checks
 npm test --prefix backend
 node tests/browser-e2e.mjs
-npm run typecheck --prefix mobile-customer
-npm run typecheck --prefix mobile-shopkeeper
+npm run typecheck --prefix mobile-customer && npm test --prefix mobile-customer
+npm run typecheck --prefix mobile-shopkeeper && npm test --prefix mobile-shopkeeper
 ```

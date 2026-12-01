@@ -62,7 +62,33 @@ export const StoreProvider = ({ children }) => {
 
   useEffect(() => {
     refreshStoreConfig();
+    const apiBase = import.meta.env.VITE_API_URL || '/api';
+    let es;
+    try {
+      es = new EventSource(`${apiBase}/events/stream?role=customer`);
+      es.addEventListener('store:config', () => refreshStoreConfig());
+      es.addEventListener('price:updated', () => window.dispatchEvent(new CustomEvent('kk:catalog-sync')));
+      es.addEventListener('product:updated', () => window.dispatchEvent(new CustomEvent('kk:catalog-sync')));
+    } catch {
+      // ignore SSE failures in restricted environments
+    }
+    return () => {
+      if (es) es.close();
+    };
   }, []);
+
+  const speakText = (text) => {
+    if (typeof window === 'undefined' || !window.speechSynthesis || !text) return;
+    try {
+      window.speechSynthesis.cancel();
+      const utter = new SpeechSynthesisUtterance(text);
+      utter.lang = lang === 'gu' ? 'gu-IN' : lang === 'en' ? 'en-IN' : 'hi-IN';
+      utter.rate = 0.92;
+      window.speechSynthesis.speak(utter);
+    } catch {
+      // ignore unsupported TTS
+    }
+  };
 
   const addRecentlyViewed = (product) => {
     if (!product?._id) return;
@@ -100,7 +126,8 @@ export const StoreProvider = ({ children }) => {
         addRecentlyViewed,
         compareIds,
         toggleCompare,
-        clearCompare: () => setCompareIds([])
+        clearCompare: () => setCompareIds([]),
+        speakText
       }}
     >
       {children}

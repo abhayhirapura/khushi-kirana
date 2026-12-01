@@ -5,10 +5,13 @@ import ShopkeeperAPI from '../services/api';
 
 export default function ProductsInventoryScreen() {
   const [name, setName] = useState('');
+  const [barcode, setBarcode] = useState('');
   const [stockQty, setStockQty] = useState('50');
   const [stockUnit, setStockUnit] = useState('kg');
   const [cost, setCost] = useState('75');
   const [price, setPrice] = useState('88');
+  const [uploadedImageUrl, setUploadedImageUrl] = useState('');
+  const [uploading, setUploading] = useState(false);
   const [analytics, setAnalytics] = useState<any>(null);
 
   const loadAnalytics = () => {
@@ -16,22 +19,59 @@ export default function ProductsInventoryScreen() {
   };
   useEffect(() => { loadAnalytics(); }, []);
 
+  const uploadPickedAsset = async (assetUri: string, mimeType = 'image/jpeg') => {
+    setUploading(true);
+    try {
+      const form = new FormData();
+      form.append('image', {
+        uri: assetUri,
+        name: 'product.jpg',
+        type: mimeType
+      } as any);
+      form.append('cropSquare', 'true');
+      const { data } = await ShopkeeperAPI.post('/admin/products/upload-image', form, {
+        headers: { 'Content-Type': 'multipart/form-data' }
+      });
+      setUploadedImageUrl(data.url);
+      Alert.alert('Photo Compressed', `Saved optimized WebP (${(data.sizeBytes / 1024).toFixed(1)} KB)`);
+    } catch (err: any) {
+      Alert.alert('Upload Failed', err?.response?.data?.message || 'Could not upload photo');
+    } finally {
+      setUploading(false);
+    }
+  };
+
   const pickPhoto = async () => {
-    await ImagePicker.launchCameraAsync({ mediaTypes: ['images'], quality: 0.7 });
+    const res = await ImagePicker.launchCameraAsync({ mediaTypes: ['images'], quality: 0.75 });
+    if (!res.canceled && res.assets?.[0]?.uri) {
+      await uploadPickedAsset(res.assets[0].uri, res.assets[0].mimeType || 'image/jpeg');
+    }
+  };
+
+  const pickGallery = async () => {
+    const res = await ImagePicker.launchImageLibraryAsync({ mediaTypes: ['images'], quality: 0.75 });
+    if (!res.canceled && res.assets?.[0]?.uri) {
+      await uploadPickedAsset(res.assets[0].uri, res.assets[0].mimeType || 'image/jpeg');
+    }
   };
 
   const submitProduct = async () => {
     try {
       const { data } = await ShopkeeperAPI.post('/admin/products', {
         name,
+        barcode: barcode || undefined,
         stockQty: Number(stockQty),
         stockUnit,
         purchaseCost: Number(cost),
         price: Number(price),
-        mrp: Math.round(Number(price) * 1.1)
+        mrp: Math.round(Number(price) * 1.1),
+        image: uploadedImageUrl || undefined,
+        images: uploadedImageUrl ? [uploadedImageUrl] : []
       });
       Alert.alert('Published', `${data.name} -> ${data.category} / ${data.subcategory}`);
       setName('');
+      setBarcode('');
+      setUploadedImageUrl('');
       loadAnalytics();
     } catch (err: any) {
       Alert.alert('Blocked / Error', err?.response?.data?.message || 'Unable to add');
@@ -43,6 +83,7 @@ export default function ProductsInventoryScreen() {
       <View style={styles.card}>
         <Text style={styles.sectionTitle}>नया सामान जोड़ें (No-Code Product)</Text>
         <TextInput placeholder="Product Name (e.g. Kali Much Rice)" value={name} onChangeText={setName} style={styles.input} />
+        <TextInput placeholder="Barcode (Optional)" value={barcode} onChangeText={setBarcode} style={styles.input} />
         <View style={{ flexDirection: 'row', gap: 8 }}>
           <TextInput placeholder="Qty" keyboardType="numeric" value={stockQty} onChangeText={setStockQty} style={[styles.input, { flex: 1 }]} />
           <TextInput placeholder="Unit (kg/g/L/unit)" value={stockUnit} onChangeText={setStockUnit} style={[styles.input, { flex: 1 }]} />
@@ -51,9 +92,15 @@ export default function ProductsInventoryScreen() {
           <TextInput placeholder="Cost ₹" keyboardType="numeric" value={cost} onChangeText={setCost} style={[styles.input, { flex: 1 }]} />
           <TextInput placeholder="Sell ₹" keyboardType="numeric" value={price} onChangeText={setPrice} style={[styles.input, { flex: 1 }]} />
         </View>
-        <TouchableOpacity onPress={pickPhoto} style={[styles.actionBtn, { backgroundColor: '#0f172a' }]}>
-          <Text style={styles.btnText}>Capture Product Photo</Text>
-        </TouchableOpacity>
+        <View style={{ flexDirection: 'row', gap: 8 }}>
+          <TouchableOpacity onPress={pickPhoto} disabled={uploading} style={[styles.actionBtn, { flex: 1, backgroundColor: '#0f172a' }]}>
+            <Text style={styles.btnText}>{uploading ? 'Compressing...' : 'Camera Photo'}</Text>
+          </TouchableOpacity>
+          <TouchableOpacity onPress={pickGallery} disabled={uploading} style={[styles.actionBtn, { flex: 1, backgroundColor: '#334155' }]}>
+            <Text style={styles.btnText}>Gallery</Text>
+          </TouchableOpacity>
+        </View>
+        {uploadedImageUrl ? <Text style={styles.sub}>Ready: {uploadedImageUrl}</Text> : null}
         <TouchableOpacity onPress={submitProduct} style={styles.actionBtn}>
           <Text style={styles.btnText}>Publish Product</Text>
         </TouchableOpacity>

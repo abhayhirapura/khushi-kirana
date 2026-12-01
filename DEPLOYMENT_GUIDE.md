@@ -26,8 +26,16 @@ Deploy the three web/API surfaces independently:
    - Env: `VITE_API_URL=https://api.khushikirana.com/api/v1`
 
 ## 3. Mobile App Builds (Android APK / AAB & iOS IPA)
-Using Expo EAS (`eas.json` is pre-configured in `mobile-customer/` and `mobile-shopkeeper/`):
+Using Expo EAS (`eas.json` and monorepo `metro.config.js` are pre-configured in `mobile-customer/` and `mobile-shopkeeper/`):
 ```bash
+# Verified Metro JS / Hermes bundle export (works offline without JDK)
+cd mobile-customer && npx expo export --platform android --output-dir /tmp/kk-cust-android-export
+cd ../mobile-shopkeeper && npx expo export --platform android --output-dir /tmp/kk-shop-android-export
+
+# Local native Android APK compilation on macOS requires JDK 17 (for Expo SDK 52 / RN 0.76)
+brew install openjdk@17
+
+# Cloud/Signed EAS builds:
 npm install -g eas-cli
 eas login
 

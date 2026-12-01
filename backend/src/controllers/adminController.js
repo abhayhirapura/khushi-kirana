@@ -10,6 +10,7 @@ import { KhataLedgerEntry } from '../models/Khata.js';
 import { getInventoryAnalytics, restoreInventory, atomicDeductInventory } from '../services/inventoryService.js';
 import { approvePendingPriceChange, rollbackPriceChange } from '../services/pricingEngineService.js';
 import { recordAudit } from '../services/auditService.js';
+import { emitRealtimeEvent } from '../services/notificationService.js';
 
 export const getAdminDashboardStats = async (_req, res) => {
   try {
@@ -95,6 +96,10 @@ export const updateStoreSettings = async (req, res) => {
     }
   }
   await settings.save();
+  emitRealtimeEvent('storefront', 'store:config', {
+    deliveryEnabled: Boolean(settings.deliveryConfig?.enabled && !settings.deliveryConfig?.paused),
+    isTemporarilyPaused: Boolean(settings.isTemporarilyPaused)
+  });
   await recordAudit({ actor: req.user, action: 'store_settings_updated', entityType: 'StoreSettings', entityId: settings._id, before: prev.deliveryConfig, after: settings.deliveryConfig, req });
   res.json(settings);
 };
@@ -106,6 +111,9 @@ export const toggleDeliveryInstant = async (req, res) => {
   if (enabled) settings.deliveryConfig.paused = false;
   await settings.save();
 
+  emitRealtimeEvent('storefront', 'store:config', {
+    deliveryEnabled: Boolean(settings.deliveryConfig?.enabled && !settings.deliveryConfig?.paused)
+  });
   await recordAudit({
     actor: req.user,
     action: enabled ? 'delivery_enabled' : 'delivery_disabled',
