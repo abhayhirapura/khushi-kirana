@@ -35,7 +35,8 @@
       "expo-notifications"
     ],
     "extra": {
-      "apiBaseUrl": "https://api.khushikirana.in/api/v1"
+      "apiBaseUrl": "https://api.khushikirana.in/api/v1",
+      "lanApiBaseUrl": "http://192.168.31.242:5001/api/v1"
     }
   }
 }

@@ -10,11 +10,11 @@ import {
   isStoreAddressConfigured,
   isValidIndianPhone
 } from '@khushi/shared';
-import MobileAPI from '../services/api';
+import MobileAPI, { formatApiError } from '../services/api';
 import { useMobileStore } from '../context/MobileStoreContext';
 import MobileAddressForm, { AddressDraft, EMPTY_MOBILE_ADDRESS } from '../components/MobileAddressForm';
 
-export default function AccountScreen() {
+export default function AccountScreen({ navigation }: any) {
   const {
     user,
     setUserSession,
@@ -26,11 +26,15 @@ export default function AccountScreen() {
     setLowBandwidth,
     strings,
     storeConfig,
-    refreshStoreConfig
+    refreshStoreConfig,
+    wishlist,
+    toggleWishlist,
+    addToCart
   } = useMobileStore();
   const [phone, setPhone] = useState('');
   const [otp, setOtp] = useState('');
   const [otpSent, setOtpSent] = useState(false);
+  const [khataSummary, setKhataSummary] = useState<any>(null);
 
   const [editingId, setEditingId] = useState<string | null>(null);
   const [showAddrForm, setShowAddrForm] = useState(false);
@@ -44,6 +48,9 @@ export default function AccountScreen() {
         recipientName: prev.recipientName || user.name || '',
         phone: prev.phone || user.phone || ''
       }));
+      MobileAPI.get('/products/khata/me').then(({ data }) => setKhataSummary(data)).catch(() => {});
+    } else {
+      setKhataSummary(null);
     }
   }, [user?.phone]);
 
@@ -51,9 +58,10 @@ export default function AccountScreen() {
     try {
       const { data } = await MobileAPI.post('/auth/otp/request', { phone });
       setOtpSent(true);
-      if (data.devOtp) Alert.alert('Dev OTP', `Code: ${data.devOtp}`);
+      const otpHint = data.testOtp || data.devOtp;
+      if (otpHint) Alert.alert('OTP', `Code: ${otpHint}`);
     } catch (err: any) {
-      Alert.alert('Error', err?.response?.data?.message || 'Failed to send OTP');
+      Alert.alert('Error', formatApiError(err, 'Failed to send OTP'));
     }
   };
 
@@ -62,8 +70,9 @@ export default function AccountScreen() {
       const { data } = await MobileAPI.post('/auth/otp/verify', { phone, otp });
       await setUserSession(data);
       setOtpSent(false);
+      setOtp('');
     } catch (err: any) {
-      Alert.alert('Error', err?.response?.data?.message || 'Invalid OTP');
+      Alert.alert('Error', formatApiError(err, 'Invalid OTP'));
     }
   };
 
@@ -97,7 +106,7 @@ export default function AccountScreen() {
       setShowAddrForm(false);
       setAddrDraft({ ...EMPTY_MOBILE_ADDRESS, recipientName: user?.name || '', phone: user?.phone || '' });
     } catch (err: any) {
-      Alert.alert('Error', err?.response?.data?.message || 'Unable to save address');
+      Alert.alert('Error', formatApiError(err, 'Unable to save address'));
     }
   };
 
@@ -113,13 +122,21 @@ export default function AccountScreen() {
   };
 
   const deleteAddress = async (addrId: string) => {
-    await MobileAPI.delete(`/auth/addresses/${addrId}`);
-    await refreshProfile();
+    try {
+      await MobileAPI.delete(`/auth/addresses/${addrId}`);
+      await refreshProfile();
+    } catch (err: any) {
+      Alert.alert('Error', formatApiError(err, 'Unable to delete address'));
+    }
   };
 
   const setDefaultAddress = async (addrId: string) => {
-    await MobileAPI.patch(`/auth/addresses/${addrId}/default`);
-    await refreshProfile();
+    try {
+      await MobileAPI.patch(`/auth/addresses/${addrId}/default`);
+      await refreshProfile();
+    } catch (err: any) {
+      Alert.alert('Error', formatApiError(err, 'Unable to update default address'));
+    }
   };
 
   const displayPhone = storeConfig?.phone || BUSINESS_CONTACT.phone;
@@ -129,10 +146,11 @@ export default function AccountScreen() {
   );
   const mapsUrl = storeConfig?.mapsUrl || buildStoreMapsUrl(storeConfig?.address);
   const addressConfigured = Boolean(storeConfig?.addressConfigured ?? isStoreAddressConfigured(storeConfig?.address));
+  const storeHeading = lang === 'hi' ? (storeConfig?.storeNameHi || strings.brandName) : (storeConfig?.storeName || strings.brandName);
 
   return (
     <ScrollView style={styles.container} contentContainerStyle={{ gap: 14, paddingBottom: 30 }}>
-      <Text style={styles.title}>{storeConfig?.storeName || strings.brandName}</Text>
+      <Text style={styles.title}>{storeHeading}</Text>
 
       <View style={styles.box}>
         <Text style={styles.label}>{strings.language}</Text>
@@ -157,9 +175,9 @@ export default function AccountScreen() {
       {/* Store Contact & Shop Address Card (synced live from DB) */}
       <View style={styles.box}>
         <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
-          <Text style={styles.label}>{strings.shopAddress} & Support</Text>
+          <Text style={styles.label}>{strings.shopAddress}</Text>
           <TouchableOpacity onPress={refreshStoreConfig}>
-            <Text style={{ color: '#15803d', fontWeight: '800', fontSize: 12 }}>Refresh</Text>
+            <Text style={{ color: '#15803d', fontWeight: '800', fontSize: 12 }}>{strings.refresh}</Text>
           </TouchableOpacity>
         </View>
         <Text style={styles.userSub}>
@@ -169,14 +187,16 @@ export default function AccountScreen() {
         </Text>
         {storeConfig?.ownerName ? (
           <Text style={styles.userSub}>
-            Owner: {lang === 'hi' && storeConfig?.ownerNameHi ? storeConfig.ownerNameHi : storeConfig.ownerName}
+            {strings.ownerLabel}: {lang === 'hi' && storeConfig?.ownerNameHi ? storeConfig.ownerNameHi : storeConfig.ownerName}
           </Text>
         ) : null}
         <Text style={styles.userSub}>
-          Timings: {storeConfig?.openingHours?.openTime || '07:00'} - {storeConfig?.openingHours?.closeTime || '21:30'}
-          {storeConfig?.openingHours?.weeklyHoliday ? ` • Weekly Off: ${storeConfig.openingHours.weeklyHoliday}` : ''}
+          {strings.timingsLabel}: {storeConfig?.openingHours?.openTime || '07:00'} - {storeConfig?.openingHours?.closeTime || '21:30'}
+          {storeConfig?.openingHours?.weeklyHoliday ? ` • ${storeConfig.openingHours.weeklyHoliday}` : ''}
         </Text>
-        <Text style={styles.userSub}>Contact: {displayPhone}</Text>
+        <Text style={styles.userSub}>
+          {strings.contactLabel}: {displayPhone}
+        </Text>
         <View style={styles.langRow}>
           <TouchableOpacity onPress={() => Linking.openURL(buildTelUrl(displayPhone))} style={styles.langBtn}>
             <Text style={styles.langText}>{strings.callShopkeeper}</Text>
@@ -192,11 +212,49 @@ export default function AccountScreen() {
         </View>
       </View>
 
+      {/* Saved Wishlist Section */}
+      <View style={styles.box}>
+        <Text style={styles.label}>
+          {strings.wishlistLink} ({wishlist.length})
+        </Text>
+        {wishlist.length === 0 ? (
+          <Text style={styles.userSub}>{strings.noItemsFound}</Text>
+        ) : (
+          wishlist.map((item: any) => (
+            <View key={item._id} style={styles.addrCard}>
+              <Text style={{ fontWeight: '800', fontSize: 13 }}>{item.name}</Text>
+              <Text style={styles.userSub}>₹{item.variants?.[0]?.price || item.price}</Text>
+              <View style={styles.langRow}>
+                <TouchableOpacity
+                  onPress={() => {
+                    addToCart(item, item.variants?.[0]);
+                    navigation?.navigate('Basket');
+                  }}
+                  style={styles.langBtn}
+                >
+                  <Text style={styles.langText}>+ {strings.addToCart}</Text>
+                </TouchableOpacity>
+                <TouchableOpacity onPress={() => toggleWishlist(item)} style={[styles.langBtn, { borderColor: '#dc2626' }]}>
+                  <Text style={[styles.langText, { color: '#dc2626' }]}>{strings.removeFromWishlist}</Text>
+                </TouchableOpacity>
+              </View>
+            </View>
+          ))
+        )}
+      </View>
+
       {user ? (
         <>
           <View style={styles.box}>
             <Text style={styles.userName}>{user.name}</Text>
-            <Text style={styles.userSub}>{user.phone} • {user.customerCode}</Text>
+            <Text style={styles.userSub}>
+              {user.phone} • {user.customerCode}
+            </Text>
+            {khataSummary ? (
+              <Text style={{ fontWeight: '800', color: '#15803d', fontSize: 13 }}>
+                Khata Balance: ₹{((khataSummary.balancePaise || 0) / 100).toFixed(2)}
+              </Text>
+            ) : null}
             <TouchableOpacity onPress={logout} style={styles.logoutBtn}>
               <Text style={styles.btnText}>{strings.logoutBtn}</Text>
             </TouchableOpacity>
@@ -204,7 +262,9 @@ export default function AccountScreen() {
 
           <View style={styles.box}>
             <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
-              <Text style={styles.label}>{strings.myAddress} ({user.addresses?.length || 0})</Text>
+              <Text style={styles.label}>
+                {strings.myAddress} ({user.addresses?.length || 0})
+              </Text>
               <TouchableOpacity
                 onPress={() => {
                   setEditingId(null);
@@ -232,14 +292,17 @@ export default function AccountScreen() {
                 <Text style={{ fontWeight: '900', color: '#15803d' }}>
                   {a.label} {a.isDefault ? '• DEFAULT' : ''}
                 </Text>
-                <Text style={{ fontWeight: '800' }}>{a.recipientName || user.name} ({a.phone || user.phone})</Text>
+                <Text style={{ fontWeight: '800' }}>
+                  {a.recipientName || user.name} ({a.phone || user.phone})
+                </Text>
                 <Text style={styles.userSub}>
                   {[a.houseNumber, a.village, a.mohalla, a.street, a.landmark].filter(Boolean).join(', ')}
                 </Text>
                 <Text style={styles.userSub}>
                   {[a.postOffice && `PO: ${a.postOffice}`, a.tehsil && `Tehsil: ${a.tehsil}`, a.district, a.state]
                     .filter(Boolean)
-                    .join(', ')} - {a.zipCode}
+                    .join(', ')}{' '}
+                  - {a.zipCode}
                 </Text>
                 <View style={styles.langRow}>
                   <TouchableOpacity onPress={() => editAddress(a)} style={styles.langBtn}>

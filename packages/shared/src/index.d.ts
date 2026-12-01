@@ -10,6 +10,7 @@ export function toPaise(rupees: number): number;
 export function toRupees(paise: number): number;
 export function formatINR(paise: number, opts?: { showDecimals?: boolean }): string;
 export function toBaseUnitQuantity(qty: number, unit?: string): { baseUnit: 'g' | 'ml' | 'unit'; baseQty: number };
+export function calculateAutomatedSellingPrice(opts: Record<string, any>): { sellingPricePaise: number; mrpPaise?: number };
 export function isValidFulfillmentTransition(type: string, from: string, to: string): boolean;
 export const BUSINESS_CONTACT: { phone: string; whatsappNumber: string; customerSupportPhone: string; telHref: string; whatsappDigits: string };
 export function normalizeIndianPhone(input?: string): string;

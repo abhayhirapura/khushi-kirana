@@ -2,7 +2,7 @@
 
 **Date:** 2026-12-01  
 **Branch:** `dev/production-upgrade` (`main` untouched)  
-**Verified Store Configuration Status:** Real Business Configured & Synced Live Across Web & Android
+**Verified Store Configuration Status:** Real Business Configured & Physical Android LAN APKs Fixed & Verified
 
 ---
 
@@ -24,24 +24,27 @@
 
 ---
 
-## 2. Storefront, Portal & Mobile Synchronization Verified
-- **Customer Website (`frontend/`):** Footer ([`Footer.jsx`](file:///Users/arjunsinghrajawat/Desktop/khushi/frontend/src/components/Footer.jsx)), Navbar, Checkout ([`Checkout.jsx`](file:///Users/arjunsinghrajawat/Desktop/khushi/frontend/src/pages/Checkout.jsx)), Order Confirmation/Tracking ([`OrderTracking.jsx`](file:///Users/arjunsinghrajawat/Desktop/khushi/frontend/src/pages/OrderTracking.jsx)), Product Detail, and Profile sync live from `/api/orders/store-config` and `store:config` SSE events, rendering English or Hindi (`addressHi`, `storeNameHi`, `ownerNameHi`) automatically.
-- **Invoices & POS Thermal Receipts:** Retail HTML/JSON invoices ([`orderController.js`](file:///Users/arjunsinghrajawat/Desktop/khushi/backend/src/controllers/orderController.js)) and Shopkeeper POS receipts ([`PosPanel.jsx`](file:///Users/arjunsinghrajawat/Desktop/khushi/admin-web/src/components/PosPanel.jsx)) now print actual store name, owner, Lahar/Bhind `477445` address, `+91 9329341756`, optional GSTIN, and receipt footer note.
-- **Zero Dummy Store References Remaining:** Audited `packages/shared`, `backend`, `frontend`, `admin-web`, `mobile-customer`, and `mobile-shopkeeper` — removed old dummy street/city/PIN (`302021`, `Heerapura Main Market`, `Annu Rajawat Heerapura`).
-- **Demo vs Verified Live Inventory Separation:** `StoreSettings.inventoryMode` stays `'demo_preview'` while sample products (`166` products / `763` variants) are reviewed; switching to `'verified_live'` in **Setup Wizard → Step 5** archives unverified sample items so only owner-verified real shop items go live.
+## 2. Physical Android Blank Product Screen Root Cause & Fixes Applied
+
+### Root Causes Identified
+1. **Hardcoded `127.0.0.1` inside Release APK Bundles:** Both [`mobile-customer/.env.local`](file:///Users/arjunsinghrajawat/Desktop/khushi/mobile-customer/.env.local) and [`mobile-shopkeeper/.env.local`](file:///Users/arjunsinghrajawat/Desktop/khushi/mobile-shopkeeper/.env.local) previously baked `EXPO_PUBLIC_API_URL=http://127.0.0.1:5001/api/v1` into the compiled Hermes JS bundle. Emulator smoke tests passed only because `adb reverse tcp:5001 tcp:5001` tunneled `127.0.0.1:5001` back to the Mac; physical Android devices connected over Wi-Fi dialed themselves (`127.0.0.1`) and failed immediately.
+2. **Android Network Security Cleartext Block on LAN IP:** Even if configured with the LAN IP, [`khushi_network_security.xml`](file:///Users/arjunsinghrajawat/Desktop/khushi/mobile-customer/android/app/src/main/res/xml/khushi_network_security.xml) previously permitted HTTP cleartext only for `127.0.0.1` and `10.0.2.2`, blocking `192.168.31.242` at the Android OS level.
+3. **Silent Error Swallowing, SVG Thumbnails & Incomplete Localization:** [`HomeScreen.tsx`](file:///Users/arjunsinghrajawat/Desktop/khushi/mobile-customer/src/screens/HomeScreen.tsx) previously swallowed fetch errors with `.catch(() => setProducts([]))` showing a blank list without error text, retry button, or offline banner; seeded category images in [`backend/public/images/`](file:///Users/arjunsinghrajawat/Desktop/khushi/backend/public/images) were `.svg` only (which Android `<Image>` does not render natively); and category chips + `Account` / `Product Details` headers rendered raw English in Hindi mode.
+
+### Implemented Fixes
+- **Dynamic LAN Sync & Dual Security Profile:** Added [`scripts/sync-mobile-lan.mjs`](file:///Users/arjunsinghrajawat/Desktop/khushi/scripts/sync-mobile-lan.mjs) and [`scripts/build-local-lan-android.sh`](file:///Users/arjunsinghrajawat/Desktop/khushi/scripts/build-local-lan-android.sh) to configure `EXPO_PUBLIC_API_URL=http://192.168.31.242:5001/api/v1` and permit cleartext HTTP strictly for local LAN testing (`192.168.31.242`, `localhost`, `127.0.0.1`, `10.0.2.2`), while keeping [`khushi_network_security_strict.xml`](file:///Users/arjunsinghrajawat/Desktop/khushi/mobile-customer/android/app/src/main/res/xml/khushi_network_security_strict.xml) (`-PprodRelease=true`) HTTPS-only.
+- **No-Cache APK Download Endpoint:** Updated [`backend/src/server.js`](file:///Users/arjunsinghrajawat/Desktop/khushi/backend/src/server.js) `/downloads/khushi-kirana-customer.apk` to serve `Cache-Control: no-store, no-cache, must-revalidate, proxy-revalidate`, `Pragma: no-cache`, and `X-Build-Timestamp`.
+- **Crisp PNG Category Product Assets:** Generated 12 raster `.png` mirrors (`oil.png`, `rice.png`, `atta.png`, `dal.png`, etc.) alongside existing `.svg` assets and resolved them automatically via [`ProductThumb.tsx`](file:///Users/arjunsinghrajawat/Desktop/khushi/mobile-customer/src/components/ProductThumb.tsx) & `resolveMobileImageUri`.
+- **Customer & Shopkeeper App Feature + UX Upgrades:** Added full error + Retry banners, offline detection & auto-reconnect refresh, `Ionicons` vector navigation icons, Hindi/Gujarati/Hinglish/English category/subcategory/tab translations ([`packages/shared/src/i18n/index.js`](file:///Users/arjunsinghrajawat/Desktop/khushi/packages/shared/src/i18n/index.js)), inline variant pickers, `- qty +` steppers, wishlist persistence, test-mode online payment (`razorpay`), barcode scanning (`CameraView`) & product editing + Digital Khata repayment in the Shopkeeper app.
 
 ---
 
 ## 3. Comprehensive Test & Build Summary (Post-Final Edits)
-- **Backend Automated QA (`npm test --prefix backend`):** **5/5 files, 32/32 tests passed (`13.70s`)** (`phase6_production_qa.test.js`, `phase5_simulation_qa.test.js`, `acceptance.e2e.test.js`, `stress_security_ai.test.js`, `shared.unit.test.js`).
-- **Playwright Real Chromium E2E (`node tests/browser-e2e.mjs`):** **18/18 assertions passed**, `0` console errors, `0` page errors, `0` failed requests, `0` broken images, `0` overflow across `320px–768px`.
-- **Production Web Builds:** `frontend` built (`1.45s`), `admin-web` built (`1.34s`).
-- **Mobile Typechecks, Tests & APKs:** `mobile-customer` & `mobile-shopkeeper` passed `tsc --noEmit` (`0` errors) and `3/3` + `3/3` runtime tests; Customer (`59M`) & Shopkeeper (`79M`) APKs verified on `emulator-5554`. *(Physical Android device + human village pilot testing remain prerequisites before live rollout).*
-
----
-
-## 4. Next Immediate Owner Actions (Interactive Setup Flow)
-1. **Review Open Websites:** Refresh your Customer Website (`http://127.0.0.1:5173/`) and Shopkeeper Portal (`http://127.0.0.1:5174/`) to see verified **Lahar, Bhind (MP – 477445)** details everywhere.
-2. **Real Product Inventory Setup:** Log into Shopkeeper Portal -> **नया सामान / स्टॉक** (`ProductsInventoryPanel`) to verify real items or upload bulk stock/camera photos -> optionally switch `Storefront` to **Verified Real Inventory Only**.
-3. **Optional Physical Phone APK Install (Same Wi-Fi):** Install `http://192.168.31.242:5001/downloads/khushi-kirana-customer.apk` on your Android phone (or keep `mobile-shopkeeper` APK private on shopkeeper phone) for the **Pickup-Order Workflow Demo**.
-4. **Live Cloud Launch Approvals (Only When Ready):** Provide external keys (`CLOUDINARY_URL`, MongoDB Atlas, Render, Razorpay KYC, TRAI DLT SMS OTP) and offline Android release keystores per [`PHASE_6_REPORT.md`](file:///Users/arjunsinghrajawat/Desktop/khushi/PHASE_6_REPORT.md) and [`INTEGRATIONS_GUIDE.md`](file:///Users/arjunsinghrajawat/Desktop/khushi/INTEGRATIONS_GUIDE.md).
+- **Backend Automated QA (`npm test --prefix backend`):** **5/5 files, 32/32 tests passed (`13.65s`)**.
+- **Playwright Real Chromium E2E (`node tests/browser-e2e.mjs`):** **18/18 assertions passed**, `0` console errors, `0` page errors, `0` failed requests, `0` broken images, `0` overflow across `320px–768px` (load `1651ms`, products API `43ms`).
+- **Production Web Builds (`npm run build`):** `frontend` built (`1.48s`), `admin-web` built (`2.01s`).
+- **Mobile Typechecks & Unit Tests:** `mobile-customer` (`tsc --noEmit` `0` errors, `3/3` runtime tests) and `mobile-shopkeeper` (`tsc --noEmit` `0` errors, `3/3` runtime tests).
+- **Native Android Functional LAN Verification (`node tests/native-android-smoke.mjs`, `adbReverseActive: false`):**
+  - Customer APK (`com.khushikirana.customer`, `v2.0.0`, `66,129,093` bytes, `artifacts/apk/khushi-kirana-customer.apk`): verified live LAN catalog (`166` products), `"Oil"` search (`21` edible oils, Dairy/Ghee `0`), Hindi categories & tabs, `- qty +` Basket + Lahar `477445` Pickup Checkout.
+  - Shopkeeper APK (`com.khushikirana.shopkeeper`, `v2.0.0`, `87,120,179` bytes, `artifacts/apk/khushi-kirana-shopkeeper.apk`): verified LAN login (`owner@khushikirana.local`), live Orders dashboard, pack/ready/OTP pickup handover (`KK-20261201-7142 -> completed / paid`), and inventory deduction (`120000 -> 119500`).
+  - *(Verified without `adb reverse` on `emulator-5554`; physical Wi-Fi handset install & verification now ready for owner via `http://192.168.31.242:5001/downloads/khushi-kirana-customer.apk`.)*

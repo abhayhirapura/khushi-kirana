@@ -96,7 +96,13 @@ export function createApp() {
   app.get('/downloads/khushi-kirana-customer.apk', (_req, res, next) => {
     const customerApkPath = path.resolve(__dirname, '../../artifacts/apk/khushi-kirana-customer.apk');
     if (!fs.existsSync(customerApkPath)) return next();
+    const stat = fs.statSync(customerApkPath);
     res.setHeader('Content-Type', 'application/vnd.android.package-archive');
+    res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate');
+    res.setHeader('Pragma', 'no-cache');
+    res.setHeader('Expires', '0');
+    res.setHeader('Surrogate-Control', 'no-store');
+    res.setHeader('X-Build-Timestamp', stat.mtime.toISOString());
     return res.download(customerApkPath, 'khushi-kirana-customer.apk');
   });
 

@@ -1,24 +1,22 @@
 # Khushi Kirana — Continuation Log
 
-## Latest Verified State: Actual Lahar Business Configured (`dev/production-upgrade`)
-- Configured verified store & owner details in database (`StoreSettings` + `seeder.js`) without inventing GPS coordinates, GSTIN, weekly holidays, or default profit margins:
-  - **Shop:** `Khushi Kirana` (`खुशी किराना`)
-  - **Owner:** `Anil Singh (Annu Heerapura)` (`अनिल सिंह (अन्नू हीरापुरा)`)
-  - **Phone / WhatsApp:** `+91 9329341756` (`tel:+919329341756`, `https://wa.me/919329341756`)
-  - **Address:** `Bhikampura Road, Opposite SBI Bank, Lahar, District Bhind, Madhya Pradesh – 477445, India` (`भीकमपुरा रोड, भारतीय स्टेट बैंक के सामने, लहार, जिला भिंड, मध्य प्रदेश – 477445`)
-  - **Hours & Pickup:** `07:00 – 21:30` • Prep Time `~20 mins` • Store Pickup ON • Home Delivery OFF by default
-  - **Inventory Mode:** `demo_preview` (kept separate from verified real inventory until owner completes live catalog verification)
-- Removed all old dummy Jaipur/Heerapura/`302021` references across `backend/src`, `frontend/src`, `admin-web/src`, `mobile-customer/src`, `mobile-shopkeeper/src`, and `packages/shared/src`.
-- Updated Footer, Checkout, Order Tracking, HTML/JSON Invoices (`getOrderInvoice`), POS Thermal Receipts (`PosPanel`), Setup Wizard, Store Settings, and Customer Mobile App Account screen to synchronize live Hindi & English details.
-- Verified:
-  - `npm test --prefix backend`: **5/5 files, 32/32 tests passed (`13.70s`)**
-  - `frontend` (`1.45s`) & `admin-web` (`1.34s`) Vite builds
-  - `mobile-customer` (`3/3`) & `mobile-shopkeeper` (`3/3`) `tsc --noEmit` & runtime tests; Customer APK (`59M`) & Shopkeeper APK (`79M`) verified on `emulator-5554`.
-- Created [`FINAL_PROJECT_REPORT.md`](FINAL_PROJECT_REPORT.md).
+## Latest Verified State: Physical Android Connectivity & UX Fix Complete (`dev/production-upgrade`)
+- **Root Cause Resolved:**
+  - Both Android release APKs previously inlined `EXPO_PUBLIC_API_URL=http://127.0.0.1:5001/api/v1` from `.env.local` (which worked only on emulator via `adb reverse` and failed on physical Android devices), while `khushi_network_security.xml` blocked HTTP cleartext to LAN IP `192.168.31.242`.
+  - Fixed via [`scripts/sync-mobile-lan.mjs`](scripts/sync-mobile-lan.mjs) & [`scripts/build-local-lan-android.sh`](scripts/build-local-lan-android.sh) (`http://192.168.31.242:5001/api/v1`, cleartext permitted ONLY in local `khushi_network_security.xml`, while production `-PprodRelease=true` stays HTTPS-only via `khushi_network_security_strict.xml`).
+- **Assets, Localization & Mobile Features Added:**
+  - Generated 12 crisp PNG category product illustrations in `backend/public/images/` and added `no-store` cache headers on `/downloads/khushi-kirana-customer.apk`.
+  - Expanded [`packages/shared/src/i18n/index.js`](packages/shared/src/i18n/index.js) across `hi`, `en`, `hi-Latn`, `gu` (`account`, `productDetails`, `subcategoryNames`, `retry`, `networkErrorTitle`, etc.).
+  - Upgraded all screens in `mobile-customer` and `mobile-shopkeeper` (error + retry cards, offline auto-reconnect, vector icons, variant pickers, test online payments, barcode scanning, product edit, Digital Khata repayment, accounting P&L report, customer CRM).
+- **Verified Post-Edit Results:**
+  - `npm test --prefix backend`: **5/5 files, 32/32 passed (`13.65s`)**
+  - `node tests/browser-e2e.mjs`: **18/18 passed**
+  - `npm run build`: `frontend` (`1.48s`) + `admin-web` (`2.01s`) passed
+  - `mobile-customer` & `mobile-shopkeeper` `tsc --noEmit` (`0` errors) + `3/3` runtime tests each
+  - `node tests/native-android-smoke.mjs` (`adbReverseActive: false`): **PASS**; Shopkeeper login & Orders UI + pickup handover (`KK-20261201-7142`, stock `120000 -> 119500`) verified.
+- **Preserved Business Details (`demo_preview` mode):**
+  - `Khushi Kirana` (`खुशी किराना`) • Owner: `Anil Singh (Annu Heerapura)` • `+91 9329341756` • `Bhikampura Road, Opposite SBI Bank, Lahar, District Bhind, Madhya Pradesh – 477445` • `07:00 – 21:30` • Prep `20 mins` • Pickup ON, Delivery OFF.
 
-## Active Guided Owner Launch Steps
-- **Completed:** Local stack verified (`5001/5173/5174`), websites opened, real **Khushi Kirana (Lahar, Bhind – 477445)** business details saved & synced across web & Android apps.
-- **Next With Owner (One Step at a Time):**
-  1. Step 2: Audit / add real shop products, stock, costs, selling prices & camera photos, then switch to `verified_live` when ready.
-  2. Step 3: Optional physical Android phone APK install & live Pickup-Order workflow walkthrough.
-  3. Step 4: External service accounts, affordable hosting, production Android signing, and Go-Live approval.
+## Next Immediate Step With Owner
+1. Owner installs updated Customer APK (`http://192.168.31.242:5001/downloads/khushi-kirana-customer.apk`) on physical Android phone on the same Wi-Fi and verifies products, `"Oil"` search, Hindi UI, and Pickup Order flow.
+2. Then proceed to **Real Inventory Setup** (verify actual kirana items, stock, rates, photos, optional GSTIN/holiday) before switching `inventoryMode` from `demo_preview` to `verified_live`.

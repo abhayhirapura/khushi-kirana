@@ -1,49 +1,158 @@
-import React, { useEffect, useState } from 'react';
-import { View, Text, FlatList, StyleSheet, TouchableOpacity, Linking } from 'react-native';
+import React, { useCallback, useEffect, useState } from 'react';
+import {
+  View,
+  Text,
+  FlatList,
+  StyleSheet,
+  TouchableOpacity,
+  Linking,
+  ActivityIndicator,
+  RefreshControl,
+  Alert
+} from 'react-native';
+import { useFocusEffect } from '@react-navigation/native';
 import { BUSINESS_CONTACT, buildTelUrl, buildWhatsAppUrl, buildStoreMapsUrl } from '@khushi/shared';
-import MobileAPI from '../services/api';
+import MobileAPI, { formatApiError, isNetworkFailure } from '../services/api';
 import { useMobileStore } from '../context/MobileStoreContext';
 
-export default function OrdersScreen() {
-  const { user, strings, storeConfig, refreshStoreConfig } = useMobileStore();
+export default function OrdersScreen({ navigation }: any) {
+  const { user, strings, storeConfig, refreshStoreConfig, addToCart, reportNetworkState, reconnectTick } = useMobileStore();
   const [orders, setOrders] = useState<any[]>([]);
+  const [loading, setLoading] = useState(false);
+  const [refreshing, setRefreshing] = useState(false);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
-  const loadOrders = () => {
-    refreshStoreConfig();
-    if (!user) return;
-    MobileAPI.get('/orders/myorders').then(({ data }) => setOrders(data || [])).catch(() => {});
-  };
+  const loadOrders = useCallback(
+    async (isPull = false) => {
+      refreshStoreConfig();
+      if (!user) return;
+      if (isPull) setRefreshing(true);
+      else setLoading(true);
+      setErrorMsg(null);
+      try {
+        const { data } = await MobileAPI.get('/orders/myorders');
+        setOrders(Array.isArray(data) ? data : []);
+        reportNetworkState(false);
+      } catch (err: any) {
+        if (isNetworkFailure(err)) reportNetworkState(true);
+        setErrorMsg(formatApiError(err, strings.networkErrorTitle));
+      } finally {
+        setLoading(false);
+        setRefreshing(false);
+      }
+    },
+    [user, refreshStoreConfig, reportNetworkState, strings.networkErrorTitle]
+  );
 
   useEffect(() => {
-    loadOrders();
-  }, [user]);
+    loadOrders(false);
+  }, [user, reconnectTick]);
+
+  useFocusEffect(
+    useCallback(() => {
+      if (user) loadOrders(false);
+    }, [user, loadOrders])
+  );
+
+  const repeatOrder = (order: any) => {
+    for (const line of order.orderItems || []) {
+      const prodObj = {
+        _id: line.product,
+        name: line.name,
+        sellingPricePaise: line.unitPricePaise,
+        image: line.image
+      };
+      const variantObj = {
+        _id: line.variantId || 'default',
+        label: line.variantLabel || 'Standard',
+        sellingPricePaise: line.unitPricePaise
+      };
+      addToCart(prodObj, variantObj, line.quantity || 1);
+    }
+    Alert.alert(strings.repeatOrder, 'Order items added to your basket!');
+    navigation?.navigate('Basket');
+  };
+
+  const cancelOrder = async (orderId: string) => {
+    try {
+      await MobileAPI.post(`/orders/${orderId}/cancel`, { reason: 'Customer cancelled via mobile app' });
+      loadOrders(false);
+    } catch (err: any) {
+      Alert.alert('Cancel Failed', formatApiError(err, 'Unable to cancel this order'));
+    }
+  };
 
   return (
     <View style={styles.container}>
       <View style={styles.headerRow}>
         <Text style={styles.title}>{strings.myOrders}</Text>
-        <TouchableOpacity onPress={loadOrders} style={styles.refreshBtn}>
-          <Text style={styles.refreshText}>Refresh</Text>
+        <TouchableOpacity onPress={() => loadOrders(false)} style={styles.refreshBtn}>
+          <Text style={styles.refreshText}>{strings.refresh}</Text>
         </TouchableOpacity>
       </View>
 
       {!user ? (
-        <Text style={styles.info}>Please login with Mobile OTP in Account tab to view order history.</Text>
+        <View style={styles.emptyBox}>
+          <Text style={styles.info}>Please login with Mobile OTP in {strings.account} tab to view order history & pickup OTPs.</Text>
+          <TouchableOpacity onPress={() => navigation?.navigate('Account')} style={styles.refreshBtn}>
+            <Text style={styles.refreshText}>{strings.loginBtn}</Text>
+          </TouchableOpacity>
+        </View>
       ) : (
         <FlatList
           data={orders}
           keyExtractor={(o) => o._id}
+          refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => loadOrders(true)} colors={['#15803d']} />}
+          ListHeaderComponent={
+            <>
+              {loading && orders.length === 0 ? <ActivityIndicator size="large" color="#15803d" style={{ marginVertical: 20 }} /> : null}
+              {errorMsg ? (
+                <View style={styles.errBox}>
+                  <Text style={styles.errText}>{errorMsg}</Text>
+                  <TouchableOpacity onPress={() => loadOrders(false)} style={styles.retryBtn}>
+                    <Text style={styles.refreshText}>{strings.retry}</Text>
+                  </TouchableOpacity>
+                </View>
+              ) : null}
+            </>
+          }
+          ListEmptyComponent={
+            !loading && !errorMsg ? (
+              <Text style={styles.info}>No orders placed yet. Start shopping from the catalog!</Text>
+            ) : null
+          }
           renderItem={({ item }) => (
             <View style={styles.card}>
-              <Text style={styles.orderNum}>{item.orderNumber}</Text>
+              <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
+                <Text style={styles.orderNum}>{item.orderNumber}</Text>
+                <Text style={styles.total}>₹{((item.pricing?.totalPayablePaise || 0) / 100).toFixed(2)}</Text>
+              </View>
               <Text style={styles.status}>
-                {item.fulfillmentType.toUpperCase()} • {item.fulfillmentStatus.replace(/_/g, ' ').toUpperCase()}
+                {item.fulfillmentType?.toUpperCase()} • {item.fulfillmentStatus?.replace(/_/g, ' ').toUpperCase()} •{' '}
+                {item.paymentStatus?.toUpperCase()}
               </Text>
-              <Text style={styles.total}>₹{((item.pricing?.totalPayablePaise || 0) / 100).toFixed(2)}</Text>
-              {item.pickupDetails?.pickupOtp && (
-                <Text style={styles.otp}>Pickup OTP: {item.pickupDetails.pickupOtp}</Text>
+              {(item.orderItems || []).map((line: any, idx: number) => (
+                <Text key={line._id || idx} style={styles.lineItem}>
+                  • {line.name} ({line.variantLabel}) × {line.quantity}
+                </Text>
+              ))}
+              {item.pickupDetails?.pickupOtp && item.fulfillmentStatus !== 'completed' && item.fulfillmentStatus !== 'cancelled' && (
+                <View style={styles.otpBadge}>
+                  <Text style={styles.otp}>Pickup OTP: {item.pickupDetails.pickupOtp}</Text>
+                </View>
               )}
-              <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: 8 }}>
+              <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: 10 }}>
+                <TouchableOpacity onPress={() => repeatOrder(item)} style={styles.refreshBtn}>
+                  <Text style={[styles.refreshText, { fontSize: 12 }]}>{strings.repeatOrder}</Text>
+                </TouchableOpacity>
+                {['placed', 'confirmed', 'packing'].includes(item.fulfillmentStatus) && (
+                  <TouchableOpacity
+                    onPress={() => cancelOrder(item._id)}
+                    style={[styles.refreshBtn, { backgroundColor: '#fef2f2', borderWidth: 1, borderColor: '#fca5a5' }]}
+                  >
+                    <Text style={{ color: '#dc2626', fontWeight: '800', fontSize: 12 }}>{strings.cancelOrder}</Text>
+                  </TouchableOpacity>
+                )}
                 <TouchableOpacity
                   onPress={() => Linking.openURL(buildTelUrl(storeConfig?.customerSupportPhone || storeConfig?.phone || BUSINESS_CONTACT.phone))}
                   style={[styles.refreshBtn, { backgroundColor: '#ecfdf5', borderWidth: 1, borderColor: '#86efac' }]}
@@ -84,12 +193,18 @@ const styles = StyleSheet.create({
   container: { flex: 1, backgroundColor: '#f0fdf4', padding: 14 },
   headerRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12 },
   title: { fontSize: 20, fontWeight: '900' },
-  refreshBtn: { backgroundColor: '#15803d', paddingHorizontal: 14, minHeight: 40, borderRadius: 10, justifyContent: 'center' },
+  refreshBtn: { backgroundColor: '#15803d', paddingHorizontal: 14, minHeight: 38, borderRadius: 10, justifyContent: 'center', alignItems: 'center' },
   refreshText: { color: '#fff', fontWeight: '800' },
-  info: { textAlign: 'center', marginTop: 40, fontWeight: '700', color: '#475569' },
+  emptyBox: { backgroundColor: '#fff', borderRadius: 16, padding: 20, alignItems: 'center', gap: 12, marginTop: 20 },
+  info: { textAlign: 'center', fontWeight: '700', color: '#475569' },
+  errBox: { backgroundColor: '#fef2f2', padding: 12, borderRadius: 12, marginBottom: 10, gap: 8, borderWidth: 1, borderColor: '#fca5a5' },
+  errText: { color: '#991b1b', fontWeight: '700' },
+  retryBtn: { backgroundColor: '#dc2626', minHeight: 38, borderRadius: 8, justifyContent: 'center', alignItems: 'center' },
   card: { backgroundColor: '#fff', padding: 14, borderRadius: 14, marginBottom: 10, borderWidth: 1.5, borderColor: '#dcfce7' },
   orderNum: { fontSize: 16, fontWeight: '900' },
-  status: { fontSize: 12, fontWeight: '800', color: '#15803d', marginTop: 2 },
-  total: { fontSize: 15, fontWeight: '800', marginTop: 4 },
-  otp: { fontSize: 16, fontWeight: '900', color: '#0f172a', marginTop: 6 }
+  status: { fontSize: 12, fontWeight: '800', color: '#15803d', marginTop: 3, marginBottom: 6 },
+  lineItem: { fontSize: 12, color: '#334155', fontWeight: '600', marginTop: 2 },
+  total: { fontSize: 16, fontWeight: '900', color: '#0f172a' },
+  otpBadge: { backgroundColor: '#ecfdf5', paddingHorizontal: 10, paddingVertical: 6, borderRadius: 8, marginTop: 8, borderWidth: 1, borderColor: '#86efac' },
+  otp: { fontSize: 15, fontWeight: '900', color: '#065f46' }
 });

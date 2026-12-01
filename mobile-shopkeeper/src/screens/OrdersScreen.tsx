@@ -1,82 +1,168 @@
-import React, { useState, useEffect } from 'react';
-import { View, Text, TextInput, TouchableOpacity, FlatList, StyleSheet, Alert } from 'react-native';
-import ShopkeeperAPI from '../services/api';
+import React, { useCallback, useEffect, useState } from 'react';
+import {
+  View,
+  Text,
+  TextInput,
+  TouchableOpacity,
+  FlatList,
+  StyleSheet,
+  Alert,
+  ActivityIndicator,
+  RefreshControl
+} from 'react-native';
+import ShopkeeperAPI, { formatApiError } from '../services/api';
 
 export default function OrdersScreen() {
   const [orders, setOrders] = useState<any[]>([]);
   const [otpMap, setOtpMap] = useState<Record<string, string>>({});
+  const [loading, setLoading] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [busyId, setBusyId] = useState<string | null>(null);
 
-  const load = () => {
-    ShopkeeperAPI.get('/admin/orders').then(({ data }) => setOrders(data || [])).catch(() => {});
-  };
+  const load = useCallback(async (isPull = false) => {
+    if (isPull) setRefreshing(true);
+    else setLoading(true);
+    setErrorMsg(null);
+    try {
+      const { data } = await ShopkeeperAPI.get('/admin/orders');
+      setOrders(Array.isArray(data) ? data : []);
+    } catch (err: any) {
+      setErrorMsg(formatApiError(err, 'Unable to load orders'));
+    } finally {
+      setLoading(false);
+      setRefreshing(false);
+    }
+  }, []);
 
-  useEffect(() => { load(); }, []);
+  useEffect(() => {
+    load(false);
+  }, [load]);
 
   const togglePack = async (orderId: string, itemId: string, packed: boolean) => {
-    await ShopkeeperAPI.put(`/admin/orders/${orderId}/pack-item`, { itemId, packed });
-    load();
+    try {
+      await ShopkeeperAPI.put(`/admin/orders/${orderId}/pack-item`, { itemId, packed });
+      load(false);
+    } catch (err: any) {
+      Alert.alert('Error', formatApiError(err, 'Unable to update pack item'));
+    }
   };
 
   const markReady = async (id: string) => {
-    await ShopkeeperAPI.put(`/admin/orders/${id}/status`, { fulfillmentStatus: 'ready_for_pickup' });
-    load();
+    setBusyId(id);
+    try {
+      await ShopkeeperAPI.put(`/admin/orders/${id}/status`, { fulfillmentStatus: 'ready_for_pickup' });
+      Alert.alert('Ready', 'Customer can now pick up with their OTP!');
+      load(false);
+    } catch (err: any) {
+      Alert.alert('Error', formatApiError(err, 'Unable to mark ready'));
+    } finally {
+      setBusyId(null);
+    }
   };
 
   const verifyOtp = async (id: string) => {
+    const code = (otpMap[id] || '').trim();
+    if (!code) {
+      Alert.alert('OTP Required', 'Enter the customer pickup OTP shown on their app.');
+      return;
+    }
+    setBusyId(id);
     try {
       await ShopkeeperAPI.post(`/admin/orders/${id}/verify-pickup`, {
-        otp: otpMap[id],
+        otp: code,
         markStorePaymentCollected: true
       });
-      Alert.alert('Verified', 'Pickup completed!');
-      load();
+      Alert.alert('Verified', 'Pickup completed & payment marked collected!');
+      load(false);
     } catch (err: any) {
-      Alert.alert('Error', err?.response?.data?.message || 'OTP invalid');
+      Alert.alert('Error', formatApiError(err, 'OTP invalid'));
+    } finally {
+      setBusyId(null);
     }
   };
 
   return (
     <View style={styles.screen}>
-      <TouchableOpacity onPress={load} style={styles.refreshBtn}>
+      <TouchableOpacity onPress={() => load(false)} style={styles.refreshBtn}>
         <Text style={styles.btnText}>Refresh Orders ({orders.length})</Text>
       </TouchableOpacity>
-      <FlatList
-        data={orders}
-        keyExtractor={(o) => o._id}
-        renderItem={({ item }) => (
-          <View style={styles.card}>
-            <Text style={styles.bold}>{item.orderNumber} — ₹{((item.pricing?.totalPayablePaise || 0) / 100).toFixed(0)}</Text>
-            <Text style={styles.sub}>{item.fulfillmentType.toUpperCase()} • {item.fulfillmentStatus}</Text>
-            {(item.orderItems || []).map((line: any) => (
-              <TouchableOpacity
-                key={line._id}
-                onPress={() => togglePack(item._id, line._id, !line.packed)}
-                style={[styles.packItem, line.packed && styles.packDone]}
-              >
-                <Text style={styles.packText}>{line.packed ? '[✓]' : '[ ]'} {line.name} ({line.variantLabel}) × {line.quantity}</Text>
-              </TouchableOpacity>
-            ))}
-            {['placed', 'confirmed', 'packing'].includes(item.fulfillmentStatus) && (
-              <TouchableOpacity onPress={() => markReady(item._id)} style={styles.actionBtn}>
-                <Text style={styles.btnText}>Mark Ready for Pickup</Text>
-              </TouchableOpacity>
-            )}
-            {item.fulfillmentStatus === 'ready_for_pickup' && (
-              <View style={{ flexDirection: 'row', gap: 8, marginTop: 8 }}>
-                <TextInput
-                  placeholder="Pickup OTP / QR"
-                  value={otpMap[item._id] || ''}
-                  onChangeText={(t) => setOtpMap({ ...otpMap, [item._id]: t })}
-                  style={[styles.input, { flex: 1, marginBottom: 0 }]}
-                />
-                <TouchableOpacity onPress={() => verifyOtp(item._id)} style={styles.actionBtn}>
-                  <Text style={styles.btnText}>Verify</Text>
+
+      {errorMsg ? (
+        <View style={styles.errBox}>
+          <Text style={styles.errText}>{errorMsg}</Text>
+          <TouchableOpacity onPress={() => load(false)} style={styles.retryBtn}>
+            <Text style={styles.btnText}>Retry</Text>
+          </TouchableOpacity>
+        </View>
+      ) : null}
+
+      {loading && orders.length === 0 ? (
+        <View style={{ paddingVertical: 40, alignItems: 'center', gap: 10 }}>
+          <ActivityIndicator size="large" color="#064e3b" />
+          <Text style={styles.sub}>Loading shop orders...</Text>
+        </View>
+      ) : (
+        <FlatList
+          data={orders}
+          keyExtractor={(o) => o._id}
+          refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => load(true)} colors={['#064e3b']} />}
+          ListEmptyComponent={!errorMsg ? <Text style={styles.empty}>No customer orders yet.</Text> : null}
+          renderItem={({ item }) => (
+            <View style={styles.card}>
+              <Text style={styles.bold}>
+                {item.orderNumber} — ₹{((item.pricing?.totalPayablePaise || 0) / 100).toFixed(0)}
+              </Text>
+              <Text style={styles.sub}>
+                {item.fulfillmentType?.toUpperCase()} • {item.fulfillmentStatus} • {item.paymentStatus?.toUpperCase()}
+              </Text>
+              {item.user?.name || item.guestContact?.name ? (
+                <Text style={styles.sub}>
+                  Customer: {item.user?.name || item.guestContact?.name} ({item.user?.phone || item.guestContact?.phone || ''})
+                </Text>
+              ) : null}
+              {(item.orderItems || []).map((line: any) => (
+                <TouchableOpacity
+                  key={line._id}
+                  onPress={() => togglePack(item._id, line._id, !line.packed)}
+                  style={[styles.packItem, line.packed && styles.packDone]}
+                >
+                  <Text style={styles.packText}>
+                    {line.packed ? '[✓]' : '[ ]'} {line.name} ({line.variantLabel}) × {line.quantity}
+                  </Text>
                 </TouchableOpacity>
-              </View>
-            )}
-          </View>
-        )}
-      />
+              ))}
+              {['placed', 'confirmed', 'packing'].includes(item.fulfillmentStatus) && (
+                <TouchableOpacity
+                  onPress={() => markReady(item._id)}
+                  disabled={busyId === item._id}
+                  style={styles.actionBtn}
+                >
+                  <Text style={styles.btnText}>Mark Ready for Pickup</Text>
+                </TouchableOpacity>
+              )}
+              {item.fulfillmentStatus === 'ready_for_pickup' && (
+                <View style={{ flexDirection: 'row', gap: 8, marginTop: 8 }}>
+                  <TextInput
+                    placeholder="Pickup OTP"
+                    keyboardType="number-pad"
+                    value={otpMap[item._id] || ''}
+                    onChangeText={(t) => setOtpMap({ ...otpMap, [item._id]: t })}
+                    style={[styles.input, { flex: 1, marginBottom: 0 }]}
+                  />
+                  <TouchableOpacity
+                    onPress={() => verifyOtp(item._id)}
+                    disabled={busyId === item._id}
+                    style={[styles.actionBtn, { marginTop: 0 }]}
+                  >
+                    <Text style={styles.btnText}>Verify</Text>
+                  </TouchableOpacity>
+                </View>
+              )}
+            </View>
+          )}
+        />
+      )}
     </View>
   );
 }
@@ -85,7 +171,11 @@ const styles = StyleSheet.create({
   screen: { flex: 1, backgroundColor: '#f8fafc', padding: 12 },
   card: { backgroundColor: '#fff', borderRadius: 14, padding: 14, marginBottom: 10, borderWidth: 1, borderColor: '#cbd5e1' },
   bold: { fontSize: 16, fontWeight: '900' },
-  sub: { fontSize: 13, color: '#475569', fontWeight: '600', marginBottom: 6 },
+  sub: { fontSize: 13, color: '#475569', fontWeight: '600', marginBottom: 4 },
+  empty: { textAlign: 'center', marginTop: 30, fontWeight: '700', color: '#64748b' },
+  errBox: { backgroundColor: '#fef2f2', padding: 12, borderRadius: 10, marginBottom: 10, gap: 8, borderWidth: 1, borderColor: '#fca5a5' },
+  errText: { color: '#991b1b', fontWeight: '700' },
+  retryBtn: { backgroundColor: '#dc2626', minHeight: 38, borderRadius: 8, justifyContent: 'center', alignItems: 'center' },
   packItem: { padding: 8, borderRadius: 8, backgroundColor: '#f1f5f9', marginTop: 4 },
   packDone: { backgroundColor: '#dcfce7' },
   packText: { fontSize: 13, fontWeight: '700' },
