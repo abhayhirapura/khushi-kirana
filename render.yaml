@@ -18,6 +18,8 @@ services:
         value: 5001
       - key: UPLOAD_DIR
         value: /var/data/uploads
+      - key: BACKUP_DIR
+        value: /var/data/uploads/backups
       - key: MONGODB_URI
         sync: false
       - key: JWT_SECRET

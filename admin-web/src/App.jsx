@@ -381,7 +381,7 @@ export default function App() {
         {activeTab === 'accounting' && <AccountingAndPricingPanel report={accountingReport} priceHistory={priceHistory} adminUser={adminUser} onRefresh={refreshAll} />}
         {activeTab === 'ops' && <AdvancedOpsPanel settings={stats?.storeSettings} products={products} onRefresh={refreshAll} />}
         {activeTab === 'store-settings' && <StoreSettingsPanel settings={stats?.storeSettings} adminUser={adminUser} onRefresh={refreshAll} />}
-        {activeTab === 'setup-wizard' && <SetupWizardPanel settings={stats?.storeSettings} onRefresh={refreshAll} />}
+        {activeTab === 'setup-wizard' && <SetupWizardPanel settings={stats?.storeSettings} adminUser={adminUser} onRefresh={refreshAll} />}
         {activeTab === 'assistant' && <AiBusinessAssistantPanel settings={stats?.storeSettings} onRefresh={refreshAll} />}
       </main>
     </div>

@@ -350,9 +350,25 @@ export default function ProductsInventoryPanel({ products, inventoryAnalytics, o
             <p className="text-xs text-slate-500">Review purchases, POS/online deductions, returns, reconciliations, and FEFO expiring batches.</p>
           </div>
           <div className="flex gap-2">
-            <a href="/api/admin/accounting/export/inventory.csv" className="min-h-[38px] px-3 rounded-xl border text-xs font-bold flex items-center bg-slate-50">
+            <button
+              type="button"
+              onClick={async () => {
+                try {
+                  const { data } = await AdminAPI.get('/admin/accounting/export/inventory.csv', { responseType: 'blob' });
+                  const url = URL.createObjectURL(new Blob([data], { type: 'text/csv;charset=utf-8' }));
+                  const a = document.createElement('a');
+                  a.href = url;
+                  a.download = 'khushi-kirana-inventory.csv';
+                  a.click();
+                  URL.revokeObjectURL(url);
+                } catch (err) {
+                  setMsg(err.response?.data?.message || 'Unable to download Inventory CSV');
+                }
+              }}
+              className="min-h-[38px] px-3 rounded-xl border text-xs font-bold flex items-center bg-slate-50 hover:bg-slate-100"
+            >
               Export Inventory CSV
-            </a>
+            </button>
             <button type="button" onClick={loadMovements} className="min-h-[38px] px-4 rounded-xl bg-slate-900 text-white font-bold text-xs">
               {movementData ? 'Refresh Ledger' : 'View Batches & Movements'}
             </button>

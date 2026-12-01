@@ -33,4 +33,4 @@
 2. Razorpay Dashboard -> **Settings -> API Keys** से Live `Key ID` और `Key Secret` जनरेट करें।
 3. Dashboard -> **Webhooks** में `https://<your-api>/api/v1/payments/webhooks/razorpay` जोड़कर `Webhook Secret` बनाएं (`payment.captured`, `payment.failed`, `refund.processed` चुनें)।
 4. सर्वर के `.env` में `PAYMENT_MODE=live` व तीनों चाबियां डालकर रीस्टार्ट करें और Owner Settings में **Enable Razorpay Gateway** चालू करें।
-5. **ध्यान दें:** Razorpay पर लगभग **2% + GST** पेमेंट गेटवे शुल्क लगता है और पैसा सामान्यतः **T+2 कार्यदिवसों** में बैंक में आता है, जबकि **Direct Merchant UPI पर शुल्क ₹0** होता है और पैसा तुरंत बैंक में आता है।
+5. **ध्यान दें:** Razorpay पर लगभग **2% + 18% GST (~2.36%)** पेमेंट गेटवे शुल्क लगता है और पैसा सामान्यतः **T+2 कार्यदिवसों** में बैंक में आता है, जबकि **Direct Merchant UPI पर शुल्क ₹0** होता है और पैसा तुरंत बैंक में आता है। सेटअप के लिए आप **Setup Wizard (Step 4)** या **Store Settings & UPI** दोनों में से किसी का भी उपयोग कर सकते हैं।

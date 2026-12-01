@@ -30,10 +30,10 @@ This guide defines every concrete step to hand over **Khushi Kirana** cleanly fr
 3. If your business is GST registered, enter your official **GSTIN**. Otherwise leave blank (counter receipts automatically print as `RETAIL ESTIMATE / CASH MEMO (NON-GST)`).
 
 ### Step C — Configure Direct Merchant UPI (Zero-Fee)
-1. In **Store Settings & UPI -> Owner Payment & Direct Merchant UPI Settings**:
+1. In **Setup Wizard -> 4. GST, Merchant UPI & Payments** OR **Store Settings & UPI -> Owner Payment & Direct Merchant UPI Settings**:
    - Enter your actual bank-linked UPI VPA (e.g., from PhonePe Business / Google Pay Business / Paytm Business / SBI Merchant).
    - Enter Payee Name (`Khushi Kirana` or legal bank name).
-   - Optionally enter or upload your Merchant Static QR image URL.
+   - Optionally enter or upload your Merchant Static QR image URL in **Store Settings & UPI**.
    - Tick **Enable Direct Merchant UPI Checkout** and click **Save Payment Settings**.
 2. Place a ₹1 real pilot test order from a test customer phone to confirm `upi://pay?...` opens your UPI app, stays **Pending** until you check your bank app, and becomes **Paid** only after you click **Confirm UPI Received**.
 

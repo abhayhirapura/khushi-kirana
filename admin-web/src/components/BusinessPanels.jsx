@@ -167,25 +167,44 @@ export function AccountingAndPricingPanel({ report, priceHistory, adminUser, onR
     a.href = url;
     a.download = `khushi-kirana-backup-${new Date().toISOString().slice(0, 10)}.json`;
     a.click();
+    URL.revokeObjectURL(url);
+  };
+
+  const handleDownloadCsv = async (endpoint, filename) => {
+    try {
+      const { data } = await AdminAPI.get(endpoint, { responseType: 'blob' });
+      const blob = new Blob([data], { type: 'text/csv;charset=utf-8' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = filename;
+      a.click();
+      URL.revokeObjectURL(url);
+    } catch (err) {
+      setClosingMsg(err.response?.data?.message || `Failed to export ${filename}`);
+    }
   };
 
   return (
     <div className="space-y-6">
       <div className="flex flex-wrap justify-between items-center gap-3">
-        <h2 className="text-lg font-black flex items-center gap-2"><BarChart3 className="w-5 h-5 text-emerald-600" /> Accounting, P&L & Pricing Engine</h2>
+        <h2 className="text-lg font-black flex items-center gap-2"><BarChart3 className="w-5 h-5 text-emerald-600" /> Accounting, P&amp;L &amp; Pricing Engine</h2>
         <div className="flex flex-wrap gap-2">
-          <a href="/api/admin/accounting/export/orders.csv" className="min-h-[40px] px-3 rounded-xl border font-bold text-xs flex items-center gap-1.5 bg-white">
-            <Download className="w-4 h-4" /> Orders CSV
-          </a>
-          <a href="/api/admin/accounting/export/inventory.csv" className="min-h-[40px] px-3 rounded-xl border font-bold text-xs flex items-center gap-1.5 bg-white">
-            <Download className="w-4 h-4" /> Inventory CSV
-          </a>
-          <a href="/api/admin/accounting/export/khata.csv" className="min-h-[40px] px-3 rounded-xl border font-bold text-xs flex items-center gap-1.5 bg-white">
-            <Download className="w-4 h-4" /> Khata CSV
-          </a>
-          <a href="/api/admin/accounting/export/purchases.csv" className="min-h-[40px] px-3 rounded-xl border font-bold text-xs flex items-center gap-1.5 bg-white">
-            <Download className="w-4 h-4" /> Purchases CSV
-          </a>
+          {[
+            ['/admin/accounting/export/orders.csv', 'khushi-kirana-orders.csv', 'Orders CSV'],
+            ['/admin/accounting/export/inventory.csv', 'khushi-kirana-inventory.csv', 'Inventory CSV'],
+            ['/admin/accounting/export/khata.csv', 'khushi-kirana-khata.csv', 'Khata CSV'],
+            ['/admin/accounting/export/purchases.csv', 'khushi-kirana-purchases.csv', 'Purchases CSV']
+          ].map(([ep, fn, label]) => (
+            <button
+              key={ep}
+              type="button"
+              onClick={() => handleDownloadCsv(ep, fn)}
+              className="min-h-[40px] px-3 rounded-xl border font-bold text-xs flex items-center gap-1.5 bg-white hover:bg-slate-50"
+            >
+              <Download className="w-4 h-4" /> {label}
+            </button>
+          ))}
           {adminUser?.role === 'owner' && (
             <>
               <button type="button" onClick={handleDownloadBackup} className="min-h-[40px] px-3 rounded-xl bg-slate-900 text-white font-bold text-xs flex items-center gap-1.5">

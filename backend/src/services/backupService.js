@@ -3,9 +3,11 @@ import path from 'path';
 import { fileURLToPath } from 'url';
 import StoreSettings from '../models/StoreSettings.js';
 import Product from '../models/Product.js';
-import { Supplier } from '../models/Supplier.js';
+import User from '../models/User.js';
+import { Supplier, SupplierInvoice, PurchaseOrder } from '../models/Supplier.js';
 import { PricingRule } from '../models/Pricing.js';
-import { Coupon, Expense } from '../models/Operations.js';
+import { Coupon, Expense, PosShift } from '../models/Operations.js';
+import { InventoryBatch, StockMovement } from '../models/Inventory.js';
 import Order from '../models/Order.js';
 import { KhataLedgerEntry } from '../models/Khata.js';
 
@@ -13,28 +15,70 @@ import { KhataLedgerEntry } from '../models/Khata.js';
  * Exports full business state snapshot for offline archival and disaster recovery.
  */
 export async function buildBackupSnapshot() {
-  const [settings, products, suppliers, pricingRules, coupons, orders, expenses, khataLedger] = await Promise.all([
+  const [
+    settings,
+    products,
+    users,
+    suppliers,
+    supplierInvoices,
+    purchaseOrders,
+    pricingRules,
+    coupons,
+    orders,
+    expenses,
+    khataLedger,
+    inventoryBatches,
+    stockMovements,
+    posShifts
+  ] = await Promise.all([
     StoreSettings.find({}).lean(),
     Product.find({}).lean(),
+    User.find({}).select('-otpHash -otpExpiresAt -twoFactorSecret').lean(),
     Supplier.find({}).lean(),
+    SupplierInvoice.find({}).lean(),
+    PurchaseOrder.find({}).lean(),
     PricingRule.find({}).lean(),
     Coupon.find({}).lean(),
     Order.find({}).lean(),
     Expense.find({}).lean(),
-    KhataLedgerEntry.find({}).lean()
+    KhataLedgerEntry.find({}).lean(),
+    InventoryBatch.find({}).lean(),
+    StockMovement.find({}).lean(),
+    PosShift.find({}).lean()
   ]);
 
   return {
     exportedAt: new Date().toISOString(),
-    version: '2.1',
+    version: '2.2',
     counts: {
       products: products.length,
+      users: users.length,
       suppliers: suppliers.length,
+      supplierInvoices: supplierInvoices.length,
+      purchaseOrders: purchaseOrders.length,
       orders: orders.length,
       expenses: expenses.length,
-      khataLedger: khataLedger.length
+      khataLedger: khataLedger.length,
+      inventoryBatches: inventoryBatches.length,
+      stockMovements: stockMovements.length,
+      posShifts: posShifts.length
     },
-    data: { settings, products, suppliers, pricingRules, coupons, orders, expenses, khataLedger }
+    data: {
+      settings,
+      products,
+      users,
+      suppliers,
+      supplierInvoices,
+      purchaseOrders,
+      pricingRules,
+      coupons,
+      orders,
+      expenses,
+      khataLedger,
+      inventoryBatches,
+      stockMovements,
+      posShifts
+    }
   };
 }
 
@@ -51,12 +95,18 @@ export async function restoreBackupSnapshot(snapshot, { wipeExisting = false } =
   const collections = [
     [StoreSettings, payload.settings || []],
     [Product, payload.products || []],
+    [User, payload.users || []],
     [Supplier, payload.suppliers || []],
+    [SupplierInvoice, payload.supplierInvoices || []],
+    [PurchaseOrder, payload.purchaseOrders || []],
     [PricingRule, payload.pricingRules || []],
     [Coupon, payload.coupons || []],
     [Order, payload.orders || []],
     [Expense, payload.expenses || []],
-    [KhataLedgerEntry, payload.khataLedger || []]
+    [KhataLedgerEntry, payload.khataLedger || []],
+    [InventoryBatch, payload.inventoryBatches || []],
+    [StockMovement, payload.stockMovements || []],
+    [PosShift, payload.posShifts || []]
   ];
 
   if (wipeExisting) {

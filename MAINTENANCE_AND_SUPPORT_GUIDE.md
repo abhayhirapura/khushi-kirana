@@ -23,9 +23,14 @@ This manual equips the store owner and any future technician to maintain Khushi 
 - **API:** `POST /api/v1/admin/backup/run` / `GET /api/v1/admin/backup/export`.
 
 ### Restoring from Backup After Server Failure
-1. Ensure MongoDB is online and healthy.
+1. Ensure MongoDB is online and healthy (`/api/v1/health` shows `db: "connected"`).
 2. Owner signs in -> calls `POST /api/v1/admin/backup/restore` with the JSON snapshot `{ snapshot, wipeExisting: false }` (or `true` when recovering an empty DB).
-3. Verify `restoredCounts` in the response (`StoreSettings`, `Product`, `Order`, `Supplier`, `KhataLedgerEntry`, `Expense`, `PricingRule`, `Coupon`).
+3. Verify `restoredCounts` across all 14 collections (`StoreSettings`, `Product`, `User`, `Supplier`, `SupplierInvoice`, `PurchaseOrder`, `PricingRule`, `Coupon`, `Order`, `Expense`, `KhataLedgerEntry`, `InventoryBatch`, `StockMovement`, `PosShift`).
+
+### Releasing Updated Production Android Builds
+1. Bump `versionCode` (+1) and `versionName` in `mobile-customer/android/app/build.gradle` / `mobile-shopkeeper/android/app/build.gradle`.
+2. Update `server.js` (`/api/v1/app/version`) to match the new release string.
+3. Run `PROD_API_URL=https://api.yourdomain/api/v1 bash ./scripts/build-prod-android.sh` (enforces HTTPS strict XML + production release keystore) and upload to Google Play Console or APK hosting.
 
 ---
 

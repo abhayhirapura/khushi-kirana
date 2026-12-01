@@ -124,7 +124,10 @@ android {
             signingConfig signingConfigs.debug
         }
         release {
-            // Uses production release keystore when android/keystore.properties exists; falls back to debug for dev builds
+            if (project.hasProperty('prodRelease') && (!keystorePropsFile.exists() || !keystoreProps['storeFile'])) {
+                throw new GradleException("Production release requires android/keystore.properties with release keystore credentials (cannot fall back to debug.keystore).")
+            }
+            // Uses production release keystore when android/keystore.properties exists; falls back to debug ONLY for local LAN dev builds
             signingConfig (keystorePropsFile.exists() && keystoreProps['storeFile'] ? signingConfigs.release : signingConfigs.debug)
             shrinkResources (findProperty('android.enableShrinkResourcesInReleaseBuilds')?.toBoolean() ?: false)
             minifyEnabled enableProguardInReleaseBuilds

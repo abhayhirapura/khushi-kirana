@@ -207,10 +207,11 @@ describe('Khushi Kirana — 18 Commercial Acceptance Scenarios', () => {
   });
 
   it('S7-S8: Pickup handover records counter PaymentTransaction & Delivery toggle gates new delivery orders', async () => {
-    await request(app)
-      .post('/api/v1/pos/shifts/open')
+    const openShiftRes = await request(app)
+      .post('/api/v1/pos/shift/open')
       .set('Authorization', `Bearer ${ownerToken}`)
       .send({ openingCashPaise: 50000 });
+    expect(openShiftRes.status).toBe(201);
 
     const pickupOrder = await request(app)
       .post('/api/v1/orders')
@@ -355,7 +356,7 @@ describe('Khushi Kirana — 18 Commercial Acceptance Scenarios', () => {
     const rRestore = await request(app).post('/api/v1/admin/backup/restore').set('Authorization', `Bearer ${cashierToken}`).send({});
     expect(rRestore.status).toBe(403);
 
-    // Owner saves server backup snapshot & lists it
+    // Owner saves server backup snapshot & lists it + verifies full wipe/restore round-trip
     const snap = await request(app).post('/api/v1/admin/backup/run').set('Authorization', `Bearer ${ownerToken}`).send({ label: 'qa' });
     expect(snap.status).toBe(201);
     expect(snap.body.filename).toContain('khushi-backup-qa-');
@@ -363,6 +364,22 @@ describe('Khushi Kirana — 18 Commercial Acceptance Scenarios', () => {
     const snapList = await request(app).get('/api/v1/admin/backup/snapshots').set('Authorization', `Bearer ${ownerToken}`);
     expect(snapList.status).toBe(200);
     expect(snapList.body.snapshots.length).toBeGreaterThanOrEqual(1);
+
+    const exportedSnap = await request(app).get('/api/v1/admin/backup/export').set('Authorization', `Bearer ${ownerToken}`);
+    expect(exportedSnap.status).toBe(200);
+    expect(exportedSnap.body.data.users.length).toBeGreaterThanOrEqual(2);
+    expect(exportedSnap.body.data.orders.length).toBeGreaterThanOrEqual(3);
+    expect(exportedSnap.body.data.inventoryBatches.length).toBeGreaterThanOrEqual(1);
+    expect(exportedSnap.body.data.posShifts.length).toBeGreaterThanOrEqual(1);
+
+    const restoreRes = await request(app)
+      .post('/api/v1/admin/backup/restore')
+      .set('Authorization', `Bearer ${ownerToken}`)
+      .send({ snapshot: exportedSnap.body, wipeExisting: true });
+    expect(restoreRes.status).toBe(200);
+    expect(restoreRes.body.restoredCounts.Order).toBeGreaterThanOrEqual(3);
+    expect(restoreRes.body.restoredCounts.User).toBeGreaterThanOrEqual(2);
+    expect(restoreRes.body.restoredCounts.StoreSettings).toBe(1);
 
     // Owner password recovery -> invalidates old ownerToken
     const recReq = await request(app)

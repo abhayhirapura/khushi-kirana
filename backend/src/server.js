@@ -1,5 +1,6 @@
 import http from 'http';
 import fs from 'fs';
+import mongoose from 'mongoose';
 import express from 'express';
 import compression from 'compression';
 import cors from 'cors';
@@ -57,18 +58,33 @@ export function createApp() {
   app.use(noSqlSanitizer);
   app.use('/api', apiRateLimiter);
 
-  // Health & OpenAPI Docs
+  // Health, App Version & OpenAPI Docs
   const healthHandler = (_req, res) => {
-    res.json({
-      status: 'ok',
+    const dbConnected = mongoose.connection.readyState === 1;
+    const healthy = config.nodeEnv !== 'production' || dbConnected;
+    res.status(healthy ? 200 : 503).json({
+      status: healthy ? 'ok' : 'degraded',
       service: 'Khushi Kirana API',
       version: '2.0.0',
+      db: dbConnected ? 'connected' : 'disconnected',
       paymentMode: config.paymentMode,
+      storage: config.cloudinaryUrl ? 'cloudinary' : (process.env.UPLOAD_DIR ? 'persistent_disk' : 'local'),
+      backupDirConfigured: Boolean(process.env.BACKUP_DIR),
       timestamp: new Date().toISOString()
+    });
+  };
+  const versionHandler = (_req, res) => {
+    res.json({
+      customerVersion: '2.0.0',
+      shopkeeperVersion: '2.0.0',
+      minSupportedVersion: '2.0.0',
+      apkDownloadUrl: config.apkDownloadUrl || '/downloads/khushi-kirana-customer.apk'
     });
   };
   app.get('/api/health', healthHandler);
   app.get('/api/v1/health', healthHandler);
+  app.get('/api/app/version', versionHandler);
+  app.get('/api/v1/app/version', versionHandler);
   app.get('/api/events/stream', (req, res) => registerSseClient(req, res, { role: req.query.role || 'customer', userId: req.query.userId || null }));
   app.get('/api/v1/events/stream', (req, res) => registerSseClient(req, res, { role: req.query.role || 'customer', userId: req.query.userId || null }));
   app.get('/api/openapi.json', (_req, res) => res.json(openApiSpec));
@@ -124,14 +140,16 @@ export function createApp() {
     });
   });
 
-  // Serve customer frontend static assets in production
+  // Serve customer frontend static assets in production if bundled locally
   if (config.nodeEnv === 'production') {
     const frontendDistPath = path.join(__dirname, '../../frontend/dist');
-    app.use(express.static(frontendDistPath));
-    app.get('*', (req, res, next) => {
-      if (req.originalUrl.startsWith('/api')) return next();
-      res.sendFile(path.join(frontendDistPath, 'index.html'));
-    });
+    if (fs.existsSync(frontendDistPath)) {
+      app.use(express.static(frontendDistPath));
+      app.get('*', (req, res, next) => {
+        if (req.originalUrl.startsWith('/api')) return next();
+        res.sendFile(path.join(frontendDistPath, 'index.html'));
+      });
+    }
   }
 
   // 404 & Error Handlers

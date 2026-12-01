@@ -23,12 +23,18 @@ const WIZARD_STEPS = [
   { id: 'pricing_inventory', title: '5. Pricing, Staff & Live Catalog', icon: PackageCheck }
 ];
 
-export default function SetupWizardPanel({ settings, onRefresh }) {
+export default function SetupWizardPanel({ settings, adminUser, onRefresh }) {
   const [stepIdx, setStepIdx] = useState(0);
   const [readiness, setReadiness] = useState(null);
   const [saving, setSaving] = useState(false);
   const [msg, setMsg] = useState('');
   const [err, setErr] = useState('');
+  const [upiForm, setUpiForm] = useState({
+    directUpiEnabled: false,
+    merchantUpiId: '',
+    merchantPayeeName: 'Khushi Kirana',
+    razorpayEnabled: false
+  });
 
   const [form, setForm] = useState({
     storeName: 'Khushi Kirana',
@@ -78,7 +84,21 @@ export default function SetupWizardPanel({ settings, onRefresh }) {
 
   useEffect(() => {
     loadReadiness();
-  }, []);
+    if (adminUser?.role === 'owner') {
+      AdminAPI.get('/admin/payment-settings')
+        .then(({ data }) => {
+          if (data?.paymentSettings) {
+            setUpiForm({
+              directUpiEnabled: Boolean(data.paymentSettings.directUpiEnabled),
+              merchantUpiId: data.paymentSettings.merchantUpiId || '',
+              merchantPayeeName: data.paymentSettings.merchantPayeeName || 'Khushi Kirana',
+              razorpayEnabled: Boolean(data.paymentSettings.razorpayEnabled)
+            });
+          }
+        })
+        .catch(() => {});
+    }
+  }, [adminUser?.role]);
 
   useEffect(() => {
     if (!settings) return;
@@ -176,6 +196,15 @@ export default function SetupWizardPanel({ settings, onRefresh }) {
           acceptKhata: form.acceptKhata
         }
       });
+
+      if (adminUser?.role === 'owner' && WIZARD_STEPS[stepIdx].id === 'gst_payments') {
+        await AdminAPI.put('/admin/payment-settings', {
+          directUpiEnabled: upiForm.directUpiEnabled,
+          merchantUpiId: upiForm.merchantUpiId,
+          merchantPayeeName: upiForm.merchantPayeeName,
+          razorpayEnabled: Boolean(form.acceptOnlineRazorpay && upiForm.razorpayEnabled)
+        });
+      }
 
       if (form.createRuleNow && Number(form.defaultMarkupPercent) > 0) {
         await AdminAPI.post('/admin/pricing/rules', {
@@ -433,9 +462,9 @@ export default function SetupWizardPanel({ settings, onRefresh }) {
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
               {[
-                { key: 'acceptCashAtStore', label: 'Accept Cash at Shop Pickup Counter' },
-                { key: 'acceptUpiAtStore', label: 'Accept UPI QR at Shop Pickup Counter' },
-                { key: 'acceptOnlineRazorpay', label: 'Accept Online Razorpay (Test / Live Gateway)' },
+                { key: 'acceptCashAtStore', label: 'Accept Cash at Shop Pickup Counter (Preferred)' },
+                { key: 'acceptUpiAtStore', label: 'Accept Direct Counter UPI Scan at Shop (Zero Fee)' },
+                { key: 'acceptOnlineRazorpay', label: 'Enable Optional Razorpay Gateway (~2% fee, requires KYC)' },
                 { key: 'acceptKhata', label: 'Enable Digital Khata for Approved Regulars' }
               ].map((opt) => (
                 <label key={opt.key} className="flex items-center gap-2 p-3 rounded-xl border bg-slate-50 font-bold text-xs cursor-pointer">
@@ -449,6 +478,47 @@ export default function SetupWizardPanel({ settings, onRefresh }) {
                 </label>
               ))}
             </div>
+
+            {adminUser?.role === 'owner' ? (
+              <div className="p-4 rounded-2xl bg-amber-50 border border-amber-300 space-y-3">
+                <div className="font-black text-amber-950 text-xs uppercase">Owner-Only Direct Merchant UPI Setup (0% Fee)</div>
+                <label className="flex items-center gap-2 text-xs font-bold cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={upiForm.directUpiEnabled}
+                    onChange={(e) => setUpiForm({ ...upiForm, directUpiEnabled: e.target.checked })}
+                    className="w-4 h-4 accent-emerald-600"
+                  />
+                  Enable Customer Checkout via Direct Merchant UPI App Link (Pending Bank Check)
+                </label>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div>
+                    <label className="block text-xs font-bold mb-1">Merchant UPI ID (VPA) — Enter Owner Bank UPI</label>
+                    <input
+                      type="text"
+                      placeholder="e.g. yourmerchant@ybl"
+                      value={upiForm.merchantUpiId}
+                      onChange={(e) => setUpiForm({ ...upiForm, merchantUpiId: e.target.value })}
+                      className="w-full min-h-[40px] px-3 rounded-xl border bg-white font-mono text-xs"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-bold mb-1">Bank Verified Payee Name</label>
+                    <input
+                      type="text"
+                      placeholder="Khushi Kirana"
+                      value={upiForm.merchantPayeeName}
+                      onChange={(e) => setUpiForm({ ...upiForm, merchantPayeeName: e.target.value })}
+                      className="w-full min-h-[40px] px-3 rounded-xl border bg-white text-xs"
+                    />
+                  </div>
+                </div>
+              </div>
+            ) : (
+              <div className="p-3 rounded-xl bg-slate-100 text-xs font-bold text-slate-600">
+                Merchant UPI settings in Setup Wizard can only be modified by the Owner account.
+              </div>
+            )}
           </div>
         )}
 
