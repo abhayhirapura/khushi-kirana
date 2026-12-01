@@ -25,7 +25,7 @@ This guide configures **Khushi Kirana** to run 100% independently of the develop
 
 ## 2. Authentication, Recovery & Notifications Without Paid SMS
 
-- **Customers (`frontend` & `mobile-customer` APK):** Because SMS OTP gateways require TRAI DLT (~₹5,900) + per-SMS charges, both the web login ([`Login.jsx`](file:///Users/arjunsinghrajawat/Desktop/khushi/frontend/src/pages/Login.jsx)) and mobile Account screen ([`AccountScreen.tsx`](file:///Users/arjunsinghrajawat/Desktop/khushi/mobile-customer/src/screens/AccountScreen.tsx)) inspect `/api/v1/orders/store-config` (`authCapabilities.otpSmsEnabled`) and automatically default to **Free Phone/Email + Password Sign-In and Registration** (`POST /api/v1/auth/register` & `/login`) when SMS is disabled (`OTP_PROVIDER=dev`).
+- **Customers (`frontend` & `mobile-customer` APK):** Because SMS OTP gateways require TRAI DLT (~₹5,900) + per-SMS charges, both the web login ([`Login.jsx`](file:///Users/arjunsinghrajawat/Desktop/khushi/frontend/src/pages/Login.jsx)) and mobile Account screen ([`AccountScreen.tsx`](file:///Users/arjunsinghrajawat/Desktop/khushi/mobile-customer/src/screens/AccountScreen.tsx)) inspect `/api/v1/orders/store-config` (`authCapabilities.otpSmsEnabled`) and default to **Free Phone/Email + Password Sign-In and Registration** (`POST /api/v1/auth/register` & `/login`) when SMS is disabled (`OTP_PROVIDER=disabled`). In `NODE_ENV=production`, [`authController.js`](file:///Users/arjunsinghrajawat/Desktop/khushi/backend/src/controllers/authController.js) strictly blocks both `OTP_PROVIDER=disabled` and `OTP_PROVIDER=dev` (`HTTP 503`) unless verified MSG91/Twilio credentials are configured.
 - **Owner & Shopkeeper Recovery:** Without SMS, [`authController.js`](file:///Users/arjunsinghrajawat/Desktop/khushi/backend/src/controllers/authController.js) supports cryptographic recovery via **Authenticator App TOTP (`totpCode`)** (recommended: enable free 2FA in portal!) or one-time host **`ADMIN_BOOTSTRAP_SECRET`**.
 - **Notifications & WhatsApp:** In-app notification feeds + SSE realtime updates work at ₹0; customer WhatsApp support uses standard `https://wa.me/919329341756` click-to-chat (₹0, no Meta Business API bill).
 
@@ -34,29 +34,24 @@ This guide configures **Khushi Kirana** to run 100% independently of the develop
 ## 3. Exact Free Cloud Deployment Steps
 
 ### Step 1: Client-Owned Free Accounts Setup
-1. **MongoDB Atlas** -> Create free **M0 cluster** in `ap-south-1 (Mumbai)` -> create DB user `khushi_api` -> allow access (`0.0.0.0/0` temporary or Render IPs) -> copy `MONGODB_URI`.
-2. **Cloudinary** -> Create free account (no card) -> copy **API Environment variable** `cloudinary://API_KEY:API_SECRET@CLOUD_NAME`.
-3. **Render** -> Connect repository via [`render.yaml`](file:///Users/arjunsinghrajawat/Desktop/khushi/render.yaml) (`plan: free`). Set secret env vars:
+1. **MongoDB Atlas** -> In your Atlas account, create an isolated database user `khushi_prod_user` scoped with `readWrite` strictly on database **`khushi_kirana_prod`** -> under **Network Access**, allow your Render service's **Connect -> Outbound** CIDR IP ranges -> copy `MONGODB_URI`.
+2. **Cloudinary** -> Copy your **API Environment variable** `cloudinary://API_KEY:API_SECRET@CLOUD_NAME`.
+3. **Cloudflare Pages** (2 separate free projects):
+   - **Customer Web (`https://khushi-kirana-shop.pages.dev`):** Root `.`, Build `npm install --prefix packages/shared && npm install --prefix frontend && npm run build --prefix frontend`, Output `frontend/dist`, Env `VITE_API_URL=https://khushi-kirana-api.onrender.com/api/v1`.
+   - **Shopkeeper Portal (`https://khushi-kirana-portal.pages.dev`):** Root `.`, Build `npm install --prefix packages/shared && npm install --prefix admin-web && npm run build --prefix admin-web`, Output `admin-web/dist`, Env `VITE_API_URL=https://khushi-kirana-api.onrender.com/api/v1`.
+4. **Render (`https://khushi-kirana-api.onrender.com`)** -> Connect repository via [`render.yaml`](file:///Users/arjunsinghrajawat/Desktop/khushi/render.yaml) (`plan: free`, `branch: dev/production-upgrade`). Set secret env vars:
    - `MONGODB_URI`, `CLOUDINARY_URL`
-   - `CUSTOMER_APP_ORIGINS=https://<customer-pages>.pages.dev`
-   - `ADMIN_APP_ORIGINS=https://<admin-pages>.pages.dev`
-   - `APK_DOWNLOAD_URL=https://github.com/<owner>/<repo>/releases/download/v2.0.0/khushi-kirana-customer.apk`
+   - `CUSTOMER_APP_ORIGINS=https://khushi-kirana-shop.pages.dev`
+   - `ADMIN_APP_ORIGINS=https://khushi-kirana-portal.pages.dev`
+   - Leave `APK_DOWNLOAD_URL` unset until owner approves public customer APK release (`PAYMENT_MODE=test`, `OTP_PROVIDER=disabled`, `AI_PROVIDER=deterministic`; `JWT_SECRET`, `ADMIN_BOOTSTRAP_SECRET`, `BACKUP_ENCRYPTION_KEY` auto-generate).
    - Optional extra backup target: `BACKUP_GITHUB_REPO` (`owner/private-backups-repo`) + fine-grained PAT `BACKUP_GITHUB_TOKEN`.
-   - `PAYMENT_MODE=test`, `OTP_PROVIDER=dev`. (`JWT_SECRET`, `ADMIN_BOOTSTRAP_SECRET`, `BACKUP_ENCRYPTION_KEY` auto-generate cleanly).
-4. **Cloudflare Pages** (2 separate projects from the same repo):
-   - **Customer Web:** Root `.`, Build `npm install --prefix packages/shared && npm install --prefix frontend && npm run build --prefix frontend`, Output `frontend/dist`, Env `VITE_API_URL=https://<render-app>.onrender.com/api/v1`.
-   - **Shopkeeper Portal (Private):** Root `.`, Build `npm install --prefix packages/shared && npm install --prefix admin-web && npm run build --prefix admin-web`, Output `admin-web/dist`, Env `VITE_API_URL=https://<render-app>.onrender.com/api/v1`.
-5. **Initialize Owner Once:** Call `POST https://<render-app>.onrender.com/api/v1/admin/auth/bootstrap-owner` with header `x-admin-bootstrap-secret` -> log in to Shopkeeper Portal -> **enable 2FA** immediately!
+5. **Initialize Owner Once:** Call `POST https://khushi-kirana-api.onrender.com/api/v1/admin/auth/bootstrap-owner` with header `x-admin-bootstrap-secret` -> log in at `https://khushi-kirana-portal.pages.dev` -> **enable 2FA** immediately!
 
 ### Step 2: Signed HTTPS Production Android APKs
-1. Generate private release keystores locally (kept offline outside Git):
+1. Keep private release keystores offline outside Git (`mobile-customer/android/keystore.properties` & `mobile-shopkeeper/android/keystore.properties`, strictly `.gitignore`d):
    ```bash
-   keytool -genkey -v -keystore mobile-customer/android/app/khushi-release.keystore -alias khushi-key -keyalg RSA -keysize 2048 -validity 10000
-   keytool -genkey -v -keystore mobile-shopkeeper/android/app/khushi-shopkeeper-release.keystore -alias khushi-shopkeeper-key -keyalg RSA -keysize 2048 -validity 10000
+   PROD_API_URL=https://khushi-kirana-api.onrender.com/api/v1 bash ./scripts/build-prod-android.sh
    ```
-2. Fill `mobile-customer/android/keystore.properties` & `mobile-shopkeeper/android/keystore.properties` (from `.example`).
-3. Run:
-   ```bash
-   PROD_API_URL=https://<render-app>.onrender.com/api/v1 bash ./scripts/build-prod-android.sh
-   ```
-4. Upload `khushi-kirana-customer-prod.apk` (renamed `khushi-kirana-customer.apk`) to GitHub Release `v2.0.0` (matching `APK_DOWNLOAD_URL`), and install `khushi-kirana-shopkeeper-prod.apk` directly on the shopkeeper's Android phone only (**keep shopkeeper APK private**).
+2. Outputs in `artifacts/prod-apk/`:
+   - `khushi-kirana-customer-prod.apk` & `.aab` — publish to GitHub Release only after final owner approval, then set `APK_DOWNLOAD_URL`.
+   - `khushi-kirana-shopkeeper-prod.apk` & `.aab` — install privately on the shopkeeper's Android phone only (**keep shopkeeper APK private**).

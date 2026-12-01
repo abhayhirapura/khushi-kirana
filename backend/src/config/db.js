@@ -4,7 +4,9 @@ import { config } from './env.js';
 const connectDB = async (uriOverride = null) => {
   try {
     const uri = uriOverride || process.env.MONGODB_URI || config.mongoUri;
-    const conn = await mongoose.connect(uri);
+    const conn = await mongoose.connect(uri, {
+      serverSelectionTimeoutMS: config.nodeEnv === 'test' ? 5000 : 12000
+    });
     if (config.nodeEnv !== 'test') {
       console.log(`MongoDB Connected: ${conn.connection.host}`);
     }

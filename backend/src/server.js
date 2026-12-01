@@ -244,7 +244,7 @@ if (isDirectExecution) {
     socket.on('join:storefront', () => { socket.join('storefront'); });
   });
 
-  server.listen(config.port, process.env.HOST || undefined, () => {
+  server.listen(config.port, process.env.HOST || '0.0.0.0', () => {
     console.log(`Khushi Kirana API v2 running in ${config.nodeEnv} mode on port ${config.port}`);
     scheduleAutomatedBackups();
   });

@@ -44,9 +44,9 @@ This guide defines every concrete step to hand over **Khushi Kirana** cleanly fr
    - Only when real shelves/prices are verified, use **Setup Wizard -> Transition to Verified Live** (optionally archiving unverified sample items).
 
 ### Step E — Install Android Apps & Bookmark Portals
-1. Install **Khushi Kirana Customer** (`khushi-kirana-customer.apk`) on customer/family test phones.
-2. Install **Khushi Kirana Shopkeeper (Private)** (`khushi-kirana-shopkeeper.apk`) on the owner's phone.
-3. Bookmark the **Customer Storefront** (`http://<host>:5173` on LAN or final domain in production) and **Private Shopkeeper Portal** (`http://<host>:5174` or admin subdomain).
+1. Keep **Khushi Kirana Customer** (`artifacts/prod-apk/khushi-kirana-customer-prod.apk`) private until final owner approval; then publish/share only after owner sign-off.
+2. Install **Khushi Kirana Shopkeeper (Private)** (`artifacts/prod-apk/khushi-kirana-shopkeeper-prod.apk`) on the owner's phone only (never publish publicly).
+3. Bookmark the live **Customer Storefront** (`https://khushi-kirana-shop.pages.dev`) and **Private Shopkeeper Portal** (`https://khushi-kirana-portal.pages.dev`). *(Note: Backend API `https://khushi-kirana-api.onrender.com` runs on Render Free tier and wakes up in ~50s after 15 minutes of inactivity; customers use mobile/email + password login because paid SMS OTP is disabled.)*
 
 ### Step F — Daily Closing & Backup Drill (10-Minute Training)
 1. Practice **Daily Closing** in `Today's Sales & Closing -> Load Today's Closing Summary`, enter drawer cash count, and click **Close & Audit Day**.
