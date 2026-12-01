@@ -561,3 +561,108 @@ export const revokeAllSessions = async (req, res) => {
   await recordAudit({ actor: user, action: 'sessions_revoked', entityType: 'User', entityId: user._id, req });
   res.json({ message: 'All previous sessions invalidated' });
 };
+
+export const requestAdminPasswordRecovery = async (req, res) => {
+  try {
+    const { email, phone } = req.body;
+    const cleanPhone = phone ? String(phone).replace(/\D/g, '').slice(-10) : '';
+    const identifier = email
+      ? { email: String(email).trim().toLowerCase() }
+      : cleanPhone
+        ? { phone: cleanPhone }
+        : null;
+    if (!identifier) {
+      return res.status(400).json({ message: 'Enter registered owner email or 10-digit mobile number' });
+    }
+
+    const user = await User.findOne({ ...identifier, role: { $in: ADMIN_ROLES } });
+    // Avoid leaking account existence unless test/dev helper
+    if (!user || !user.isActive) {
+      return res.json({
+        message: 'If a matching active shopkeeper account exists, a recovery OTP has been generated.',
+        deliveryChannel: 'mock_console'
+      });
+    }
+
+    const otp = String(crypto.randomInt(100000, 999999));
+    user.otpHash = crypto.createHash('sha256').update(otp).digest('hex');
+    user.otpExpiresAt = new Date(Date.now() + 10 * 60 * 1000);
+    user.otpAttempts = 0;
+    await user.save();
+
+    const smsResult = user.phone
+      ? await dispatchOtpSms({ phone: user.phone, otp })
+      : { deliveredVia: 'console_recovery' };
+
+    await recordAudit({
+      actor: user,
+      action: 'admin_password_recovery_requested',
+      entityType: 'User',
+      entityId: user._id,
+      req
+    });
+
+    const response = {
+      message: 'Recovery OTP dispatched to owner registered contact.',
+      expiresInSeconds: 600,
+      deliveryChannel: smsResult.deliveredVia
+    };
+    if (config.nodeEnv === 'test') response.testOtp = otp;
+    else if (config.nodeEnv === 'development') response.devOtp = otp;
+
+    res.json(response);
+  } catch (error) {
+    res.status(500).json({ message: error.message });
+  }
+};
+
+export const confirmAdminPasswordRecovery = async (req, res) => {
+  try {
+    const { email, phone, otp, newPassword } = req.body;
+    const cleanPhone = phone ? String(phone).replace(/\D/g, '').slice(-10) : '';
+    const identifier = email
+      ? { email: String(email).trim().toLowerCase() }
+      : cleanPhone
+        ? { phone: cleanPhone }
+        : null;
+    if (!identifier || !otp || !newPassword || String(newPassword).length < 8) {
+      return res.status(400).json({ message: 'Valid contact, recovery OTP, and new password (min 8 chars) are required' });
+    }
+
+    const user = await User.findOne({ ...identifier, role: { $in: ADMIN_ROLES } });
+    if (!user || !user.otpHash || !user.otpExpiresAt || user.otpExpiresAt < new Date()) {
+      return res.status(400).json({ message: 'Invalid or expired recovery OTP. Request a new code.' });
+    }
+    if ((user.otpAttempts || 0) >= 5) {
+      return res.status(429).json({ message: 'Too many invalid recovery attempts. Request a new OTP.' });
+    }
+
+    const hash = crypto.createHash('sha256').update(String(otp).trim()).digest('hex');
+    if (hash !== user.otpHash) {
+      user.otpAttempts = (user.otpAttempts || 0) + 1;
+      await user.save();
+      return res.status(401).json({ message: 'Incorrect recovery OTP' });
+    }
+
+    user.password = String(newPassword);
+    user.otpHash = undefined;
+    user.otpExpiresAt = undefined;
+    user.otpAttempts = 0;
+    user.loginAttempts = 0;
+    user.lockUntil = undefined;
+    user.tokenVersion = (user.tokenVersion || 0) + 1;
+    await user.save();
+
+    await recordAudit({
+      actor: user,
+      action: 'admin_password_recovered',
+      entityType: 'User',
+      entityId: user._id,
+      req
+    });
+
+    res.json({ message: 'Shopkeeper password reset successfully. All previous sessions have been logged out.' });
+  } catch (error) {
+    res.status(500).json({ message: error.message });
+  }
+};

@@ -11,6 +11,7 @@ import { config, validateProductionConfig } from './config/env.js';
 import { openApiSpec } from './config/openapi.js';
 import { securityHeaders, noSqlSanitizer, apiRateLimiter } from './middleware/securityMiddleware.js';
 import { setSocketIO, registerSseClient } from './services/notificationService.js';
+import { scheduleAutomatedBackups } from './services/backupService.js';
 
 import authRoutes from './routes/authRoutes.js';
 import productRoutes from './routes/productRoutes.js';
@@ -181,5 +182,6 @@ if (isDirectExecution) {
 
   server.listen(config.port, process.env.HOST || undefined, () => {
     console.log(`Khushi Kirana API v2 running in ${config.nodeEnv} mode on port ${config.port}`);
+    scheduleAutomatedBackups();
   });
 }

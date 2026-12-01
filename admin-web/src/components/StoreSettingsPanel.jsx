@@ -8,7 +8,7 @@ import {
 import AdminAPI from '../api.js';
 import { Store, AlertTriangle, CheckCircle2, MapPin, Navigation, Phone, Clock } from 'lucide-react';
 
-export default function StoreSettingsPanel({ settings, aiStatus, onRefresh }) {
+export default function StoreSettingsPanel({ settings, aiStatus, adminUser, onRefresh }) {
   const [form, setForm] = useState({
     storeName: 'Khushi Kirana',
     storeNameHi: 'खुशी किराना',
@@ -35,6 +35,49 @@ export default function StoreSettingsPanel({ settings, aiStatus, onRefresh }) {
   const [saving, setSaving] = useState(false);
   const [msg, setMsg] = useState('');
   const [err, setErr] = useState('');
+
+  const [payForm, setPayForm] = useState({
+    directUpiEnabled: false,
+    merchantUpiId: '',
+    merchantPayeeName: 'Khushi Kirana',
+    merchantQrImageUrl: '',
+    razorpayEnabled: false
+  });
+  const [payMsg, setPayMsg] = useState('');
+  const [paySaving, setPaySaving] = useState(false);
+
+  useEffect(() => {
+    if (adminUser?.role === 'owner') {
+      AdminAPI.get('/admin/payment-settings')
+        .then(({ data }) => {
+          if (data?.paymentSettings) {
+            setPayForm({
+              directUpiEnabled: Boolean(data.paymentSettings.directUpiEnabled),
+              merchantUpiId: data.paymentSettings.merchantUpiId || '',
+              merchantPayeeName: data.paymentSettings.merchantPayeeName || 'Khushi Kirana',
+              merchantQrImageUrl: data.paymentSettings.merchantQrImageUrl || '',
+              razorpayEnabled: Boolean(data.paymentSettings.razorpayEnabled)
+            });
+          }
+        })
+        .catch(() => {});
+    }
+  }, [adminUser?.role, settings]);
+
+  const handleSavePaymentSettings = async (e) => {
+    e.preventDefault();
+    setPaySaving(true);
+    setPayMsg('');
+    try {
+      await AdminAPI.put('/admin/payment-settings', payForm);
+      setPayMsg('Owner Payment Settings updated & synced to checkout.');
+      onRefresh?.();
+    } catch (payErr) {
+      setPayMsg(payErr.response?.data?.message || 'Failed to update payment settings');
+    } finally {
+      setPaySaving(false);
+    }
+  };
 
   useEffect(() => {
     if (!settings) return;
@@ -442,6 +485,90 @@ export default function StoreSettingsPanel({ settings, aiStatus, onRefresh }) {
           </button>
         </div>
       </form>
+
+      {/* Owner-Only Direct Merchant UPI & Payment Gateway Settings */}
+      <div className="bg-white rounded-3xl border-2 border-amber-200 p-6 space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h3 className="text-lg font-black text-slate-900">Owner Payment &amp; Direct Merchant UPI Settings</h3>
+            <p className="text-xs text-slate-600">
+              Only the <strong>Owner</strong> account can configure Merchant UPI ID, QR code, or payment gateway modes.
+            </p>
+          </div>
+          <span className="px-3 py-1 rounded-full bg-amber-100 text-amber-900 text-xs font-black uppercase">
+            {adminUser?.role === 'owner' ? 'Owner Authorized' : 'Read-Only (Owner Required)'}
+          </span>
+        </div>
+
+        {payMsg && <div className="p-3 rounded-xl bg-emerald-50 border border-emerald-200 text-xs font-bold text-emerald-900">{payMsg}</div>}
+
+        {adminUser?.role === 'owner' ? (
+          <form onSubmit={handleSavePaymentSettings} className="space-y-4 text-sm">
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+              <label className="flex items-center gap-2 p-3 rounded-xl bg-slate-50 border font-bold cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={payForm.directUpiEnabled}
+                  onChange={(e) => setPayForm({ ...payForm, directUpiEnabled: e.target.checked })}
+                  className="w-5 h-5 accent-emerald-600"
+                />
+                Enable Direct Merchant UPI Checkout (Zero Fee)
+              </label>
+              <label className="flex items-center gap-2 p-3 rounded-xl bg-slate-50 border font-bold cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={payForm.razorpayEnabled}
+                  onChange={(e) => setPayForm({ ...payForm, razorpayEnabled: e.target.checked })}
+                  className="w-5 h-5 accent-emerald-600"
+                />
+                Enable Razorpay Gateway (Online Cards / Auto-UPI)
+              </label>
+            </div>
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+              <div>
+                <label className="block text-xs font-bold mb-1">Merchant UPI ID (VPA)</label>
+                <input
+                  type="text"
+                  placeholder="e.g. 9329341756@ybl (Enter actual UPI)"
+                  value={payForm.merchantUpiId}
+                  onChange={(e) => setPayForm({ ...payForm, merchantUpiId: e.target.value })}
+                  className="w-full min-h-[44px] px-3 rounded-xl border font-mono"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-bold mb-1">Payee Name (Bank Verified)</label>
+                <input
+                  type="text"
+                  placeholder="Khushi Kirana"
+                  value={payForm.merchantPayeeName}
+                  onChange={(e) => setPayForm({ ...payForm, merchantPayeeName: e.target.value })}
+                  className="w-full min-h-[44px] px-3 rounded-xl border"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-bold mb-1">Merchant QR Image URL (Optional)</label>
+                <input
+                  type="text"
+                  placeholder="/uploads/... or https://..."
+                  value={payForm.merchantQrImageUrl}
+                  onChange={(e) => setPayForm({ ...payForm, merchantQrImageUrl: e.target.value })}
+                  className="w-full min-h-[44px] px-3 rounded-xl border"
+                />
+              </div>
+            </div>
+            <div className="text-xs text-slate-600 bg-slate-50 p-3 rounded-xl border">
+              <strong>Settlement &amp; Fee Policy:</strong> Direct Merchant UPI sends funds straight to your linked bank at 0% fee, and stays Pending until you confirm UTR in your bank/PhonePe/GPay app. Razorpay charges standard ~2% gateway fees and settles T+2 business days.
+            </div>
+            <button type="submit" disabled={paySaving} className="min-h-[44px] px-5 rounded-xl bg-slate-900 text-white font-black text-xs">
+              {paySaving ? 'Saving...' : 'Save Payment Settings (Owner Only)'}
+            </button>
+          </form>
+        ) : (
+          <div className="p-3 rounded-xl bg-slate-50 text-xs font-bold text-slate-600">
+            Signed in as <strong>{adminUser?.role}</strong>. Payment ID &amp; Gateway settings are locked to the shop Owner.
+          </div>
+        )}
+      </div>
     </div>
   );
 }

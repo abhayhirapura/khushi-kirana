@@ -14,8 +14,11 @@ import Product from '../models/Product.js';
 import Cart from '../models/Cart.js';
 import User from '../models/User.js';
 import StoreSettings from '../models/StoreSettings.js';
+import { config } from '../config/env.js';
 import { Coupon } from '../models/Operations.js';
 import { KhataLedgerEntry } from '../models/Khata.js';
+import { PaymentTransaction } from '../models/Payment.js';
+import { PosShift } from '../models/Operations.js';
 import { atomicDeductInventory, restoreInventory } from '../services/inventoryService.js';
 import { processOrderRefund } from '../services/paymentService.js';
 import { emitRealtimeEvent, sendNotification } from '../services/notificationService.js';
@@ -49,6 +52,13 @@ export const getPublicStoreConfig = async (_req, res) => {
       acceptUpiAtStore: settings.setupWizard?.acceptUpiAtStore !== false,
       acceptOnlineRazorpay: settings.setupWizard?.acceptOnlineRazorpay !== false,
       acceptKhata: settings.setupWizard?.acceptKhata !== false
+    },
+    paymentSettings: {
+      directUpiEnabled: Boolean(settings.paymentSettings?.directUpiEnabled && settings.paymentSettings?.merchantUpiId),
+      merchantUpiId: settings.paymentSettings?.directUpiEnabled ? (settings.paymentSettings?.merchantUpiId || '') : '',
+      merchantPayeeName: settings.paymentSettings?.merchantPayeeName || settings.storeName || 'Khushi Kirana',
+      merchantQrImageUrl: settings.paymentSettings?.directUpiEnabled ? (settings.paymentSettings?.merchantQrImageUrl || '') : '',
+      razorpayEnabled: Boolean(settings.paymentSettings?.razorpayEnabled)
     },
     receiptFooterNote: settings.setupWizard?.receiptFooterNote || 'Thank you for shopping at Khushi Kirana!',
     pickupConfig: settings.pickupConfig,
@@ -369,6 +379,12 @@ export const createOrder = async (req, res) => {
       }
     }
 
+    if (paymentMethod === 'upi_direct') {
+      if (!settings.paymentSettings?.directUpiEnabled || !String(settings.paymentSettings?.merchantUpiId || '').trim()) {
+        return res.status(400).json({ message: 'Direct Merchant UPI is not configured or enabled by shopkeeper yet.' });
+      }
+    }
+
     if (paymentMethod === 'khata') {
       if (!req.user) {
         return res.status(403).json({ message: 'Login required for Digital Khata' });
@@ -392,15 +408,35 @@ export const createOrder = async (req, res) => {
     const pickupOtp = String(crypto.randomInt(100000, 999999));
     const pickupQrToken = `KKQR-${crypto.randomBytes(6).toString('hex').toUpperCase()}`;
     const deliveryOtp = String(crypto.randomInt(1000, 9999));
+    const dNow = new Date();
+    const ymd = `${dNow.getFullYear()}${String(dNow.getMonth() + 1).padStart(2, '0')}${String(dNow.getDate()).padStart(2, '0')}`;
+    const generatedOrderNumber = `KK-${ymd}-${crypto.randomInt(1000, 9999)}`;
+
+    let directUpiDetails;
+    if (paymentMethod === 'upi_direct') {
+      const pa = String(settings.paymentSettings.merchantUpiId).trim();
+      const pn = String(settings.paymentSettings.merchantPayeeName || settings.storeName || 'Khushi Kirana').trim();
+      const am = (totalPayablePaise / 100).toFixed(2);
+      const tn = `Khushi Kirana ${generatedOrderNumber}`;
+      const upiUri = `upi://pay?pa=${encodeURIComponent(pa)}&pn=${encodeURIComponent(pn)}&am=${encodeURIComponent(am)}&cu=INR&tr=${encodeURIComponent(generatedOrderNumber)}&tn=${encodeURIComponent(tn)}`;
+      directUpiDetails = {
+        merchantUpiId: pa,
+        merchantPayeeName: pn,
+        upiUri,
+        verificationStatus: 'awaiting_payment'
+      };
+    }
 
     const orderDoc = new Order({
+      orderNumber: generatedOrderNumber,
       customer: req.user?._id || undefined,
       guestContact: !req.user ? guestContact : undefined,
       source,
       fulfillmentType,
       fulfillmentStatus: 'placed',
-      paymentStatus: paymentMethod === 'khata' ? 'khata_billed' : 'unpaid',
+      paymentStatus: paymentMethod === 'khata' ? 'khata_billed' : (paymentMethod === 'upi_direct' ? 'pending' : 'unpaid'),
       paymentMethod,
+      directUpiDetails,
       orderItems: builtItems,
       pricing: {
         itemsSubtotalPaise,
@@ -920,6 +956,33 @@ export const adminVerifyPickupHandover = async (req, res) => {
       order.paymentMethod = storePaymentMethod === 'upi' ? 'upi' : 'pay_at_store';
       order.paidAt = new Date();
       order.pricing.paidAmountPaise = order.pricing.totalPayablePaise;
+
+      const resolvedMethod = storePaymentMethod === 'upi' ? 'upi' : 'cash';
+      await PaymentTransaction.create({
+        order: order._id,
+        customer: order.customer || undefined,
+        gateway: resolvedMethod === 'upi' ? 'upi_direct' : 'cash',
+        mode: config.paymentMode === 'live' ? 'live' : 'test',
+        gatewayOrderId: `COUNTER-${order.orderNumber}`,
+        gatewayPaymentId: `COUNTER-${order.orderNumber}-${Date.now()}`,
+        amountPaise: order.pricing.totalPayablePaise,
+        currency: 'INR',
+        status: 'captured',
+        method: resolvedMethod,
+        signatureVerified: true,
+        settlementStatus: 'settled',
+        metadata: { collectedBy: req.user._id }
+      });
+
+      const activeShift = await PosShift.findOne({ status: 'open' });
+      if (activeShift) {
+        if (resolvedMethod === 'upi') {
+          activeShift.upiSalesPaise += order.pricing.totalPayablePaise;
+        } else {
+          activeShift.cashSalesPaise += order.pricing.totalPayablePaise;
+        }
+        await activeShift.save();
+      }
     }
 
     order.fulfillmentStatus = 'completed';
@@ -1032,4 +1095,193 @@ export const updateDeliveryOrderStatus = async (req, res) => {
   await order.save();
   emitRealtimeEvent(`order:${order._id}`, 'order:status', { orderId: order._id, partialStatus: 'pending_customer_approval' });
   res.json(order);
+};
+
+export const submitCustomerUpiReference = async (req, res) => {
+  try {
+    const { utrRef, referenceNumber } = req.body;
+    const ref = String(utrRef || referenceNumber || '').trim().toUpperCase();
+    if (!ref || ref.length < 6 || !/^[A-Z0-9-]{6,40}$/.test(ref)) {
+      return res.status(400).json({ message: 'Please enter a valid 6–40 character UPI UTR / reference number' });
+    }
+
+    const order = await Order.findById(req.params.id);
+    if (!order) return res.status(404).json({ message: 'Order not found' });
+
+    const isOwnerCustomer = order.customer && order.customer.toString() === req.user._id.toString();
+    const isAdmin = ['owner', 'admin', 'staff'].includes(req.user.role);
+    if (!isOwnerCustomer && !isAdmin) {
+      return res.status(403).json({ message: 'Access denied' });
+    }
+    if (order.paymentMethod !== 'upi_direct') {
+      return res.status(400).json({ message: 'Order does not use Direct Merchant UPI payment' });
+    }
+    if (order.paymentStatus === 'paid') {
+      return res.status(400).json({ message: 'Payment is already verified as paid' });
+    }
+
+    // Customer reference submission MUST NEVER mark payment as paid automatically
+    order.paymentStatus = 'pending';
+    order.directUpiDetails = {
+      ...(order.directUpiDetails?.toObject?.() ?? order.directUpiDetails ?? {}),
+      submittedRef: ref,
+      verificationStatus: 'submitted',
+      rejectionReason: ''
+    };
+    order.statusHistory.push({
+      status: order.fulfillmentStatus,
+      note: `Customer submitted UPI ref ${ref} (awaiting shopkeeper bank verification)`,
+      changedBy: req.user._id
+    });
+    await order.save();
+
+    await sendNotification({
+      recipientRole: 'shopkeeper',
+      eventType: 'upi_reference_submitted',
+      title: `Verify UPI Ref: ${order.orderNumber}`,
+      body: `Customer submitted UTR ${ref} for ₹${(order.pricing.totalPayablePaise / 100).toFixed(2)}. Check bank/UPI app before marking paid.`,
+      dedupeKey: `upi_ref:${order._id}:${ref}`,
+      metadata: { orderId: order._id, ref }
+    });
+    emitRealtimeEvent('shopkeeper', 'order:updated', { orderId: order._id, verificationStatus: 'submitted' });
+
+    res.json({
+      message: 'UPI reference submitted. Pending shopkeeper bank verification.',
+      order: Order.toCustomerDTO(order)
+    });
+  } catch (error) {
+    res.status(500).json({ message: error.message });
+  }
+};
+
+export const adminConfirmDirectUpiPayment = async (req, res) => {
+  try {
+    const { action = 'confirm', verifiedUtr, rejectionReason } = req.body;
+    const order = await Order.findById(req.params.id);
+    if (!order) return res.status(404).json({ message: 'Order not found' });
+
+    if (order.paymentMethod !== 'upi_direct') {
+      return res.status(400).json({ message: 'Order is not a Direct Merchant UPI order' });
+    }
+
+    if (action === 'reject') {
+      order.paymentStatus = 'pending';
+      order.directUpiDetails = {
+        ...(order.directUpiDetails?.toObject?.() ?? order.directUpiDetails ?? {}),
+        verificationStatus: 'rejected',
+        rejectionReason: String(rejectionReason || 'Payment not found in shopkeeper UPI/bank app').trim()
+      };
+      order.statusHistory.push({
+        status: order.fulfillmentStatus,
+        note: `Direct UPI verification rejected: ${order.directUpiDetails.rejectionReason}`,
+        changedBy: req.user._id
+      });
+      await order.save();
+
+      await recordAudit({
+        actor: req.user,
+        action: 'direct_upi_rejected',
+        entityType: 'Order',
+        entityId: order._id,
+        after: { rejectionReason: order.directUpiDetails.rejectionReason },
+        req
+      });
+      if (order.customer) {
+        await sendNotification({
+          recipientId: order.customer,
+          recipientRole: 'customer',
+          eventType: 'upi_rejected',
+          title: `UPI Verification Pending (${order.orderNumber})`,
+          body: order.directUpiDetails.rejectionReason,
+          dedupeKey: `upi_rej:${order._id}:${Date.now()}`
+        });
+      }
+      emitRealtimeEvent(`order:${order._id}`, 'order:status', { orderId: order._id, paymentStatus: order.paymentStatus });
+      return res.json(order);
+    }
+
+    if (order.paymentStatus === 'paid') {
+      return res.status(200).json(order);
+    }
+
+    const normalizedUtr = String(verifiedUtr || order.directUpiDetails?.submittedRef || '').trim().toUpperCase();
+    if (!normalizedUtr || normalizedUtr.length < 6 || !/^[A-Z0-9-]{6,40}$/.test(normalizedUtr)) {
+      return res.status(400).json({ message: 'Valid bank-verified UTR / transaction ID (min 6 alphanumeric chars) is required to mark Direct UPI as paid' });
+    }
+
+    // Duplicate UTR prevention across orders and payment ledger
+    const [dupTx, dupOrder] = await Promise.all([
+      PaymentTransaction.findOne({ gateway: 'upi_direct', gatewayPaymentId: normalizedUtr, order: { $ne: order._id } }).lean(),
+      Order.findOne({ 'directUpiDetails.verifiedUtr': normalizedUtr, _id: { $ne: order._id } }).lean()
+    ]);
+    if (dupTx || dupOrder) {
+      return res.status(409).json({ message: `Duplicate UTR ${normalizedUtr}: already verified against another order` });
+    }
+
+    order.paymentStatus = 'paid';
+    order.paidAt = new Date();
+    order.pricing.paidAmountPaise = order.pricing.totalPayablePaise;
+    order.directUpiDetails = {
+      ...(order.directUpiDetails?.toObject?.() ?? order.directUpiDetails ?? {}),
+      verifiedUtr: normalizedUtr,
+      verificationStatus: 'verified',
+      confirmedBy: req.user._id,
+      confirmedAt: new Date(),
+      rejectionReason: ''
+    };
+    order.statusHistory.push({
+      status: order.fulfillmentStatus,
+      note: `Direct UPI confirmed by shopkeeper (UTR: ${normalizedUtr})`,
+      changedBy: req.user._id
+    });
+    await order.save();
+
+    await PaymentTransaction.create({
+      order: order._id,
+      customer: order.customer || undefined,
+      gateway: 'upi_direct',
+      mode: config.paymentMode === 'live' ? 'live' : 'test',
+      gatewayOrderId: `UPIDIR-${order.orderNumber}`,
+      gatewayPaymentId: normalizedUtr,
+      amountPaise: order.pricing.totalPayablePaise,
+      currency: 'INR',
+      status: 'captured',
+      method: 'upi',
+      signatureVerified: true,
+      settlementStatus: 'settled',
+      metadata: { confirmedBy: req.user._id, submittedRef: order.directUpiDetails?.submittedRef || '' }
+    });
+
+    const activeShift = await PosShift.findOne({ status: 'open' });
+    if (activeShift) {
+      activeShift.upiSalesPaise += order.pricing.totalPayablePaise;
+      await activeShift.save();
+    }
+
+    await recordAudit({
+      actor: req.user,
+      action: 'direct_upi_confirmed',
+      entityType: 'Order',
+      entityId: order._id,
+      after: { verifiedUtr: normalizedUtr, amountPaise: order.pricing.totalPayablePaise },
+      req
+    });
+
+    if (order.customer) {
+      await sendNotification({
+        recipientId: order.customer,
+        recipientRole: 'customer',
+        eventType: 'payment_confirmed',
+        title: `UPI Payment Confirmed (${order.orderNumber})`,
+        body: `₹${(order.pricing.totalPayablePaise / 100).toFixed(2)} confirmed by shopkeeper (UTR: ${normalizedUtr}).`,
+        dedupeKey: `upi_ok:${order._id}`
+      });
+    }
+    emitRealtimeEvent(`order:${order._id}`, 'order:status', { orderId: order._id, paymentStatus: 'paid' });
+    emitRealtimeEvent('shopkeeper', 'order:updated', { orderId: order._id, paymentStatus: 'paid' });
+
+    res.json(order);
+  } catch (error) {
+    res.status(500).json({ message: error.message });
+  }
 };

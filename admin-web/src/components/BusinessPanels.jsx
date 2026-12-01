@@ -100,10 +100,52 @@ export function CrmPanel({ customers, onRefresh }) {
   );
 }
 
-export function AccountingAndPricingPanel({ report, priceHistory, onRefresh }) {
+export function AccountingAndPricingPanel({ report, priceHistory, adminUser, onRefresh }) {
   const [expTitle, setExpTitle] = useState('');
   const [expCat, setExpCat] = useState('Electricity');
   const [expAmt, setExpAmt] = useState('');
+  const [closingData, setClosingData] = useState(null);
+  const [actualCash, setActualCash] = useState('');
+  const [closingNotes, setClosingNotes] = useState('');
+  const [closingMsg, setClosingMsg] = useState('');
+
+  const loadDailyClosing = async () => {
+    try {
+      const { data } = await AdminAPI.get('/admin/accounting/daily-closing');
+      setClosingData(data);
+      if (actualCash === '' && data?.breakdown?.expectedDrawerCashPaise !== undefined) {
+        setActualCash((data.breakdown.expectedDrawerCashPaise / 100).toFixed(0));
+      }
+    } catch (err) {
+      setClosingMsg(err.response?.data?.message || 'Unable to load daily closing');
+    }
+  };
+
+  const handleRecordDailyClose = async (e) => {
+    e.preventDefault();
+    setClosingMsg('');
+    try {
+      const { data } = await AdminAPI.post('/admin/accounting/daily-close', {
+        expectedDrawerCashPaise: closingData?.breakdown?.expectedDrawerCashPaise || 0,
+        actualDrawerCashPaise: Math.round((Number(actualCash) || 0) * 100),
+        notes: closingNotes
+      });
+      setClosingMsg(`Daily closing saved. Cash variance: ₹${(data.variancePaise / 100).toFixed(2)}`);
+      onRefresh();
+    } catch (err) {
+      setClosingMsg(err.response?.data?.message || 'Failed to record daily closing');
+    }
+  };
+
+  const handleRunDiskBackup = async () => {
+    setClosingMsg('');
+    try {
+      const { data } = await AdminAPI.post('/admin/backup/run', { label: 'owner-ui' });
+      setClosingMsg(`Backup snapshot saved on server: ${data.filename}`);
+    } catch (err) {
+      setClosingMsg(err.response?.data?.message || 'Backup snapshot failed (Owner role required)');
+    }
+  };
 
   const handleAddExpense = async (e) => {
     e.preventDefault();
@@ -131,14 +173,76 @@ export function AccountingAndPricingPanel({ report, priceHistory, onRefresh }) {
     <div className="space-y-6">
       <div className="flex flex-wrap justify-between items-center gap-3">
         <h2 className="text-lg font-black flex items-center gap-2"><BarChart3 className="w-5 h-5 text-emerald-600" /> Accounting, P&L & Pricing Engine</h2>
-        <div className="flex gap-2">
-          <a href="/api/admin/accounting/export/orders.csv" className="min-h-[40px] px-4 rounded-xl border font-bold text-xs flex items-center gap-1.5 bg-white">
+        <div className="flex flex-wrap gap-2">
+          <a href="/api/admin/accounting/export/orders.csv" className="min-h-[40px] px-3 rounded-xl border font-bold text-xs flex items-center gap-1.5 bg-white">
             <Download className="w-4 h-4" /> Orders CSV
           </a>
-          <button type="button" onClick={handleDownloadBackup} className="min-h-[40px] px-4 rounded-xl bg-slate-900 text-white font-bold text-xs flex items-center gap-1.5">
-            <Download className="w-4 h-4" /> Full Backup JSON
+          <a href="/api/admin/accounting/export/inventory.csv" className="min-h-[40px] px-3 rounded-xl border font-bold text-xs flex items-center gap-1.5 bg-white">
+            <Download className="w-4 h-4" /> Inventory CSV
+          </a>
+          <a href="/api/admin/accounting/export/khata.csv" className="min-h-[40px] px-3 rounded-xl border font-bold text-xs flex items-center gap-1.5 bg-white">
+            <Download className="w-4 h-4" /> Khata CSV
+          </a>
+          <a href="/api/admin/accounting/export/purchases.csv" className="min-h-[40px] px-3 rounded-xl border font-bold text-xs flex items-center gap-1.5 bg-white">
+            <Download className="w-4 h-4" /> Purchases CSV
+          </a>
+          {adminUser?.role === 'owner' && (
+            <>
+              <button type="button" onClick={handleDownloadBackup} className="min-h-[40px] px-3 rounded-xl bg-slate-900 text-white font-bold text-xs flex items-center gap-1.5">
+                <Download className="w-4 h-4" /> Full Backup JSON
+              </button>
+              <button type="button" onClick={handleRunDiskBackup} className="min-h-[40px] px-3 rounded-xl bg-emerald-700 text-white font-bold text-xs">
+                Save Server Snapshot
+              </button>
+            </>
+          )}
+        </div>
+      </div>
+
+      {/* Daily Closing Reconciliation (Cash Drawer + UPI + Khata) */}
+      <div className="bg-white p-5 rounded-2xl border-2 border-emerald-100 space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h3 className="font-black text-base text-slate-900">Daily Closing &amp; Cash Drawer Reconciliation (आज का हिसाब मिलान)</h3>
+            <p className="text-xs text-slate-500">Compare expected counter cash vs actual drawer count at closing time.</p>
+          </div>
+          <button type="button" onClick={loadDailyClosing} className="min-h-[40px] px-4 rounded-xl bg-emerald-600 text-white font-black text-xs">
+            {closingData ? 'Refresh Today Summary' : "Load Today's Closing Summary"}
           </button>
         </div>
+
+        {closingMsg && <div className="p-2.5 rounded-xl bg-emerald-50 border border-emerald-200 text-xs font-bold text-emerald-900">{closingMsg}</div>}
+
+        {closingData && (
+          <div className="space-y-3">
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs">
+              <div className="p-3 rounded-xl bg-slate-50 border"><div className="text-slate-500 font-bold">Cash Sales</div><div className="text-base font-black">₹{((closingData.breakdown?.cashPaise || 0) / 100).toFixed(0)}</div></div>
+              <div className="p-3 rounded-xl bg-slate-50 border"><div className="text-slate-500 font-bold">UPI Confirmed</div><div className="text-base font-black text-emerald-700">₹{((((closingData.breakdown?.directUpiPaidPaise || 0) + (closingData.breakdown?.counterUpiPaise || 0))) / 100).toFixed(0)}</div></div>
+              <div className="p-3 rounded-xl bg-amber-50 border border-amber-200"><div className="text-amber-800 font-bold">Pending UPI Verification</div><div className="text-base font-black text-amber-800">₹{((closingData.breakdown?.directUpiPendingPaise || 0) / 100).toFixed(0)}</div></div>
+              <div className="p-3 rounded-xl bg-emerald-50 border border-emerald-200"><div className="text-emerald-800 font-bold">Expected Drawer Cash</div><div className="text-base font-black text-emerald-900">₹{((closingData.breakdown?.expectedDrawerCashPaise || 0) / 100).toFixed(0)}</div></div>
+            </div>
+            <form onSubmit={handleRecordDailyClose} className="flex flex-wrap items-center gap-2">
+              <input
+                type="number"
+                required
+                placeholder="Actual Drawer Cash ₹"
+                value={actualCash}
+                onChange={(e) => setActualCash(e.target.value)}
+                className="w-44 min-h-[40px] px-3 rounded-xl border text-sm font-bold"
+              />
+              <input
+                type="text"
+                placeholder="Closing notes (optional)"
+                value={closingNotes}
+                onChange={(e) => setClosingNotes(e.target.value)}
+                className="flex-1 min-h-[40px] px-3 rounded-xl border text-sm"
+              />
+              <button type="submit" className="min-h-[40px] px-4 rounded-xl bg-slate-900 text-white font-black text-xs">
+                Close &amp; Audit Day
+              </button>
+            </form>
+          </div>
+        )}
       </div>
 
       {report && (

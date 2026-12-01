@@ -119,6 +119,22 @@ const storeSettingsSchema = new mongoose.Schema({
     rupeesPerPoint: { type: Number, default: 1 }
   },
 
+  paymentSettings: {
+    directUpiEnabled: { type: Boolean, default: false },
+    merchantUpiId: { type: String, trim: true, default: '' },
+    merchantPayeeName: { type: String, trim: true, default: 'Khushi Kirana' },
+    merchantQrImageUrl: { type: String, trim: true, default: '' },
+    razorpayEnabled: { type: Boolean, default: false },
+    gatewayFeeNote: {
+      type: String,
+      default: 'Cash / Direct Merchant UPI: ₹0 gateway fee. Razorpay Online UPI/Cards: standard payment gateway charges apply per merchant plan.'
+    },
+    settlementNote: {
+      type: String,
+      default: 'Direct UPI and Cash go directly to the shopkeeper bank/cash drawer. Online gateway payments settle on T+1/T+2 bank cycle.'
+    }
+  },
+
   apkDownloadUrl: { type: String, default: '' }
 }, {
   timestamps: true

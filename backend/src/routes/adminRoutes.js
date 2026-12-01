@@ -5,7 +5,9 @@ import {
   loginAdminPortal,
   setupAdmin2FA,
   enableAdmin2FA,
-  revokeAllSessions
+  revokeAllSessions,
+  requestAdminPasswordRecovery,
+  confirmAdminPasswordRecovery
 } from '../controllers/authController.js';
 import {
   adminGetProducts,
@@ -22,7 +24,8 @@ import {
   adminTogglePackingItem,
   adminVerifyPickupHandover,
   adminProposePartialFulfilment,
-  adminRemindPickup
+  adminRemindPickup,
+  adminConfirmDirectUpiPayment
 } from '../controllers/orderController.js';
 import {
   adminRefundOrder,
@@ -32,6 +35,8 @@ import {
   getAdminDashboardStats,
   getStoreSettings,
   updateStoreSettings,
+  getOwnerPaymentSettings,
+  updateOwnerPaymentSettings,
   toggleDeliveryInstant,
   adminSearchCustomers,
   adminGetCustomerDetail,
@@ -46,11 +51,14 @@ import {
   adminRollbackPriceHistory,
   adminInventoryAnalytics,
   adminAdjustStock,
+  getInventoryMovements,
   adminGetAuditLogs,
   adminManageCoupons,
   adminGetProductRequests,
   adminExportBackup,
   adminRestoreBackup,
+  adminListDiskBackups,
+  adminRunDiskBackup,
   getBusinessReadiness,
   transitionCatalogToLive,
   adminVerifyRealProduct
@@ -69,7 +77,12 @@ import {
   listExpenses,
   createExpense,
   getAccountingReport,
+  getDailyClosingSummary,
+  recordDailyClosing,
   exportOrdersCsv,
+  exportInventoryCsv,
+  exportKhataCsv,
+  exportPurchasesCsv,
   adminAiAssistant,
   getMyNotifications,
   getAiStatus,
@@ -92,6 +105,8 @@ const router = express.Router();
 // Private Shopkeeper Auth Endpoints
 router.post('/auth/bootstrap-owner', authRateLimiter, bootstrapOwnerAccount);
 router.post('/auth/login', authRateLimiter, loginAdminPortal);
+router.post('/auth/recovery/request', authRateLimiter, requestAdminPasswordRecovery);
+router.post('/auth/recovery/confirm', authRateLimiter, confirmAdminPasswordRecovery);
 
 // All routes below require authenticated Private Admin Portal session
 router.use(protect, requireAdminSession);
@@ -103,10 +118,12 @@ router.post('/auth/logout-all', revokeAllSessions);
 // Dashboard & Settings
 router.get('/stats', getAdminDashboardStats);
 router.get('/business-readiness', getBusinessReadiness);
-router.post('/catalog/transition-live', requireRoles('owner', 'admin'), transitionCatalogToLive);
+router.post('/catalog/transition-live', requireRoles('owner'), transitionCatalogToLive);
 router.post('/products/:id/verify-real', adminVerifyRealProduct);
 router.get('/settings', getStoreSettings);
 router.put('/settings', requireRoles('owner', 'admin'), updateStoreSettings);
+router.get('/payment-settings', requireRoles('owner'), getOwnerPaymentSettings);
+router.put('/payment-settings', requireRoles('owner'), updateOwnerPaymentSettings);
 router.put('/delivery-toggle', toggleDeliveryInstant);
 router.get('/notifications', getMyNotifications);
 
@@ -126,10 +143,12 @@ router.put('/orders/:id/pack-item', adminTogglePackingItem);
 router.post('/orders/:id/verify-pickup', adminVerifyPickupHandover);
 router.post('/orders/:id/partial-fulfilment', adminProposePartialFulfilment);
 router.post('/orders/:id/remind-pickup', adminRemindPickup);
+router.post('/orders/:id/confirm-upi', adminConfirmDirectUpiPayment);
 router.post('/orders/:id/refund', adminRefundOrder);
 
 // Inventory & Pricing Engine
 router.get('/inventory/analytics', adminInventoryAnalytics);
+router.get('/inventory/movements', getInventoryMovements);
 router.post('/inventory/adjust', adminAdjustStock);
 router.get('/pricing/rules', adminGetPricingRules);
 router.post('/pricing/rules', adminCreatePricingRule);
@@ -160,22 +179,29 @@ router.post('/khata/:customerId/repay', recordKhataRepayment);
 router.get('/customers', adminSearchCustomers);
 router.get('/customers/:id', adminGetCustomerDetail);
 router.put('/customers/:id', adminUpdateCustomerCrm);
-router.get('/staff', requireRoles('owner', 'admin'), adminListStaff);
-router.post('/staff', requireRoles('owner', 'admin'), adminCreateStaff);
-router.put('/staff/:id', requireRoles('owner', 'admin'), adminUpdateStaffRole);
+router.get('/staff', requireRoles('owner'), adminListStaff);
+router.post('/staff', requireRoles('owner'), adminCreateStaff);
+router.put('/staff/:id', requireRoles('owner'), adminUpdateStaffRole);
 
 // Accounting, Expenses, Payments, Coupons, Audit, AI Assistant, Backup
 router.get('/expenses', listExpenses);
 router.post('/expenses', createExpense);
 router.get('/accounting/report', getAccountingReport);
+router.get('/accounting/daily-closing', getDailyClosingSummary);
+router.post('/accounting/daily-close', recordDailyClosing);
 router.get('/accounting/export/orders.csv', exportOrdersCsv);
+router.get('/accounting/export/inventory.csv', exportInventoryCsv);
+router.get('/accounting/export/khata.csv', exportKhataCsv);
+router.get('/accounting/export/purchases.csv', exportPurchasesCsv);
 router.get('/payments/reconciliation', adminPaymentReconciliation);
 router.get('/coupons', adminManageCoupons);
 router.post('/coupons', adminManageCoupons);
 router.get('/product-requests', adminGetProductRequests);
 router.get('/audit-logs', adminGetAuditLogs);
-router.get('/backup/export', requireRoles('owner', 'admin'), adminExportBackup);
-router.post('/backup/restore', requireRoles('owner', 'admin'), adminRestoreBackup);
+router.get('/backup/export', requireRoles('owner'), adminExportBackup);
+router.post('/backup/restore', requireRoles('owner'), adminRestoreBackup);
+router.get('/backup/snapshots', requireRoles('owner'), adminListDiskBackups);
+router.post('/backup/run', requireRoles('owner'), adminRunDiskBackup);
 router.post('/ai-assistant', adminAiAssistant);
 
 export default router;

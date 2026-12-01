@@ -1,23 +1,21 @@
 # Khushi Kirana — Continuation Log
 
-## Latest Verified State: Autonomous Full QA & APK Download Verification Complete (`dev/production-upgrade`)
-- **APK Download Hardening & Verification:**
-  - Removed HTTP dev `HSTS` & `X-Download-Options: noopen`, skipped `compression` on `/downloads`, configured `res.sendFile` with `Cache-Control: private, no-cache, must-revalidate` + byte-range support, added `/downloads` landing page, and updated Hero/Footer download links (`<a download type="application/vnd.android.package-archive">`).
-  - Verified full download over HTTP (`192.168.31.242:5001/downloads/khushi-kirana-customer.apk`), Website Hero/Footer Playwright click, and Android Chrome (`emulator-5554` -> `"Download anyway"` -> `/sdcard/Download/khushi-kirana-customer.apk` -> `66,129,045` bytes -> SHA-256 `4ed09e27245ab1ec5010f9572e72f8b2fe0aa17ec77d9bd31fc5a3bcd9e97900` -> `adb install -r Success`).
-- **Additional Bugs Fixed & Verified:**
-  - `adminUpdateProduct` price/cost/mrp/stock & single-variant updates + `product:updated` SSE emit.
-  - `adminCreateProduct` unit sync when `stockUnit` is specified cleanly.
-  - Shopkeeper mobile `InvoiceScannerScreen` (`gst_invoice`, `approved_applied`), `BusinessKhataScreen` (`amountPaise` repayment & `revenue`/`profitability` P&L fields), Customer mobile `AccountScreen` (`account.khataBalancePaise`), `admin-web` SSE product/price sync, and Customer Web `Home.jsx` error/retry state.
-- **All Post-Edit Automated Checks Passing:**
-  - `npm test --prefix backend`: **5/5 files, 32/32 tests passed (`20.11s`)**
+## Latest Verified State: Commercial Client Delivery Complete (`dev/production-upgrade`)
+- **Commercial Features Implemented & Verified:**
+  - **Direct Merchant UPI (`upi_direct`) + Owner-Only Payment Settings:** Order-specific `upi://pay?...` URI, customer UTR reference submission (`pending` until shopkeeper confirms), bank-verified shopkeeper confirm/reject (`adminConfirmDirectUpiPayment`) with `409` duplicate UTR protection, audit log, and strict `requireRoles('owner')` guard.
+  - **POS & Return Enhancements:** Split payments (`cash + upi + khata`), authorized `owner`/`admin`-only line price override (logged in `AuditLog`), GST/Non-GST receipt header clarity, and return-with-restock (`restockItems: true`) on `adminRefundOrder`.
+  - **Daily Closing, Stock/Expiry Audit, CSV Exports & Scheduled Backups:** Daily cash drawer reconciliation (`/accounting/daily-closing`, `/accounting/daily-close`), `/inventory/movements` (<45-day expiry + ledger), CSV exports (`orders.csv`, `inventory.csv`, `khata.csv`, `purchases.csv`), automated disk snapshots (`scheduleAutomatedBackups`, `/backup/snapshots`, `/backup/run`), Owner OTP password recovery (`/admin/auth/recovery/*` with token revocation), strict `requireRoles('owner')` on staff/backup/live-transition routes, and practical Lahar catalog staples (Dove Moisture, Closeup, shampoo sachets, soap multipacks).
+  - **UI Updates:** Customer Web (`Checkout.jsx`, `OrderTracking.jsx`), Shopkeeper Portal (`App.jsx` Daily Ops + Owner Tools, `OrdersPanel.jsx`, `PosPanel.jsx`, `ProductsInventoryPanel.jsx`, `StoreSettingsPanel.jsx`, `BusinessPanels.jsx`), and both Mobile Apps (`mobile-customer`, `mobile-shopkeeper`).
+- **Verification (Post-Final Edits):**
+  - `npm test --prefix backend`: **6/6 files, 38/38 tests passed (`18.06s`)**
   - `node tests/browser-e2e.mjs`: **18/18 assertions passed**
-  - `node tests/autonomous-full-qa.mjs`: **PASS** (`0` failures, live SSE & concurrency `[201, 400]` verified)
-  - `node tests/native-android-smoke.mjs`: **PASS** (`adbReverseActive: false`, 6 emulator screenshots saved)
-  - `npm run build` + `mobile-customer` & `mobile-shopkeeper` `tsc --noEmit` (`0` errors) + runtime unit tests (`3/3` + `3/3`).
-  - Created [`FINAL_AUTOMATED_QA_REPORT.md`](FINAL_AUTOMATED_QA_REPORT.md).
-- **Preserved Business Details (`demo_preview` mode):**
-  - `Khushi Kirana` (`खुशी किराना`) • Owner: `Anil Singh (Annu Heerapura)` • `+91 9329341756` • `Bhikampura Road, Opposite SBI Bank, Lahar, District Bhind, Madhya Pradesh – 477445` • `07:00 – 21:30` • Prep `20 mins` • Pickup ON, Delivery OFF.
+  - `node tests/autonomous-full-qa.mjs`: **PASS (`0` failures)**
+  - `npm run build --prefix frontend` (`1.84s`) & `npm run build --prefix admin-web` (`1.93s`): **PASS**
+  - `mobile-customer` & `mobile-shopkeeper`: `tsc --noEmit` (`0` errors) + runtime unit tests (`3/3` + `3/3`)
+  - `bash ./scripts/build-local-lan-android.sh` + `node tests/native-android-smoke.mjs`: **PASS** (`adbReverseActive: false`, Customer APK `66,130,297` bytes, Shopkeeper APK `87,121,891` bytes)
+- **9 Client Deliverables Created:** `COMMERCIAL_READINESS_REPORT.md`, `CLIENT_HANDOVER_GUIDE.md`, `SHOPKEEPER_USER_MANUAL_HI.md`, `PRODUCTION_DEPLOYMENT_GUIDE.md`, `PAYMENT_SETUP_GUIDE_HI.md`, `REAL_INVENTORY_SETUP_GUIDE_HI.md`, `MAINTENANCE_AND_SUPPORT_GUIDE.md`, `RECURRING_COST_REPORT.md`, `COMMERCIAL_ACCEPTANCE_TEST_REPORT.md`.
 
-## Next Immediate Owner Step
-1. On your physical Android phone (same Wi-Fi), open Chrome -> `http://192.168.31.242:5001/downloads/khushi-kirana-customer.apk` (or tap **Download Android App** on `http://192.168.31.242:5173/`). When Chrome asks *"File might be harmful"*, tap **Download anyway**, then tap **Open / Install**.
-2. Once installed and verified on your phone, let us know to begin **Real Inventory Setup** (real kirana products, stock, prices, photos) before switching `inventoryMode` from `demo_preview` to `verified_live`.
+## Next Steps for Owner (Client Handover)
+1. Follow [`CLIENT_HANDOVER_GUIDE.md`](CLIENT_HANDOVER_GUIDE.md) and [`PAYMENT_SETUP_GUIDE_HI.md`](PAYMENT_SETUP_GUIDE_HI.md) to rotate initial owner credentials, enable 2FA, and enter real bank-verified Merchant UPI ID.
+2. Follow [`REAL_INVENTORY_SETUP_GUIDE_HI.md`](REAL_INVENTORY_SETUP_GUIDE_HI.md) to replace demo prices/stocks with verified shop inventory before switching from `demo_preview` to `verified_live`.
+3. When ready to go live on the public internet, follow [`PRODUCTION_DEPLOYMENT_GUIDE.md`](PRODUCTION_DEPLOYMENT_GUIDE.md).

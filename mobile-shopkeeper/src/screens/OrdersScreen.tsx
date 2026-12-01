@@ -61,6 +61,24 @@ export default function OrdersScreen() {
     }
   };
 
+  const confirmDirectUpi = async (item: any) => {
+    const utr = (otpMap[`utr_${item._id}`] || item.directUpiDetails?.submittedRef || '').trim();
+    if (utr.length < 6) {
+      Alert.alert('Enter UTR', 'Enter verified 6+ char bank UTR / transaction reference after checking your UPI app.');
+      return;
+    }
+    setBusyId(item._id);
+    try {
+      await ShopkeeperAPI.post(`/admin/orders/${item._id}/confirm-upi`, { action: 'confirm', verifiedUtr: utr });
+      Alert.alert('Confirmed', `Direct UPI verified for ${item.orderNumber}`);
+      load(false);
+    } catch (err: any) {
+      Alert.alert('UPI Verify Error', formatApiError(err, 'Could not verify UPI'));
+    } finally {
+      setBusyId(null);
+    }
+  };
+
   const verifyOtp = async (id: string) => {
     const code = (otpMap[id] || '').trim();
     if (!code) {
@@ -157,6 +175,28 @@ export default function OrdersScreen() {
                   >
                     <Text style={styles.btnText}>Verify</Text>
                   </TouchableOpacity>
+                </View>
+              )}
+              {item.paymentMethod === 'upi_direct' && item.paymentStatus !== 'paid' && item.fulfillmentStatus !== 'cancelled' && (
+                <View style={{ marginTop: 8, padding: 10, borderRadius: 10, backgroundColor: '#fffbeb', borderWidth: 1, borderColor: '#fcd34d', gap: 6 }}>
+                  <Text style={{ fontWeight: '900', fontSize: 12, color: '#92400e' }}>
+                    Direct UPI Pending {item.directUpiDetails?.submittedRef ? `(Cust Ref: ${item.directUpiDetails.submittedRef})` : ''}
+                  </Text>
+                  <View style={{ flexDirection: 'row', gap: 8 }}>
+                    <TextInput
+                      placeholder="Verified Bank UTR"
+                      value={otpMap[`utr_${item._id}`] ?? item.directUpiDetails?.submittedRef ?? ''}
+                      onChangeText={(t) => setOtpMap({ ...otpMap, [`utr_${item._id}`]: t })}
+                      style={[styles.input, { flex: 1, marginBottom: 0, backgroundColor: '#fff' }]}
+                    />
+                    <TouchableOpacity
+                      onPress={() => confirmDirectUpi(item)}
+                      disabled={busyId === item._id}
+                      style={[styles.actionBtn, { marginTop: 0, backgroundColor: '#15803d' }]}
+                    >
+                      <Text style={styles.btnText}>Confirm UPI</Text>
+                    </TouchableOpacity>
+                  </View>
                 </View>
               )}
             </View>

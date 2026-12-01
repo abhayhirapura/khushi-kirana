@@ -1,8 +1,9 @@
 import User from '../models/User.js';
 import Order from '../models/Order.js';
+import Product from '../models/Product.js';
 import { KhataLedgerEntry } from '../models/Khata.js';
 import { Supplier, SupplierInvoice, PurchaseOrder } from '../models/Supplier.js';
-import { Expense, NotificationLog } from '../models/Operations.js';
+import { Expense, NotificationLog, PosShift } from '../models/Operations.js';
 import { PaymentTransaction } from '../models/Payment.js';
 import { getInventoryAnalytics } from '../services/inventoryService.js';
 import {
@@ -420,4 +421,218 @@ export const recordSupplierPayment = async (req, res) => {
     recordedBy: req.user._id
   });
   res.json(supplier);
+};
+
+function csvSafeCell(value) {
+  const str = String(value ?? '');
+  const escaped = str.replace(/"/g, '""');
+  const safe = /^[=+\-@]/.test(escaped) ? `'${escaped}` : escaped;
+  return `"${safe}"`;
+}
+
+export const getDailyClosingSummary = async (req, res) => {
+  try {
+    const dateStr = String(req.query.date || new Date().toISOString().slice(0, 10));
+    const dayStart = new Date(`${dateStr}T00:00:00.000Z`);
+    const dayEnd = new Date(dayStart.getTime() + 24 * 60 * 60 * 1000);
+
+    const [orders, expenses, khataRepayments, openShifts, closedShifts] = await Promise.all([
+      Order.find({ createdAt: { $gte: dayStart, $lt: dayEnd }, fulfillmentStatus: { $ne: 'cancelled' } }).lean(),
+      Expense.find({ incurredAt: { $gte: dayStart, $lt: dayEnd } }).lean(),
+      KhataLedgerEntry.find({
+        createdAt: { $gte: dayStart, $lt: dayEnd },
+        entryType: 'repayment'
+      }).lean(),
+      PosShift.find({ status: 'open' }).populate('cashier', 'name role').lean(),
+      PosShift.find({ closedAt: { $gte: dayStart, $lt: dayEnd }, status: 'closed' }).populate('cashier', 'name role').sort({ closedAt: -1 }).lean()
+    ]);
+
+    let cashPaise = 0;
+    let directUpiPaidPaise = 0;
+    let directUpiPendingPaise = 0;
+    let razorpayPaidPaise = 0;
+    let counterUpiPaise = 0;
+    let khataBilledPaise = 0;
+    let unpaidCounterPaise = 0;
+    let refundsPaise = 0;
+
+    for (const o of orders) {
+      const total = o.pricing?.totalPayablePaise || 0;
+      refundsPaise += o.pricing?.refundedAmountPaise || 0;
+      if (o.paymentMethod === 'khata') {
+        khataBilledPaise += total;
+      } else if (o.paymentMethod === 'split' && Array.isArray(o.splitPayments)) {
+        for (const sp of o.splitPayments) {
+          if (sp.method === 'cash') cashPaise += sp.amountPaise || 0;
+          else if (sp.method === 'upi') counterUpiPaise += sp.amountPaise || 0;
+          else if (sp.method === 'khata') khataBilledPaise += sp.amountPaise || 0;
+          else if (sp.method === 'razorpay') razorpayPaidPaise += sp.amountPaise || 0;
+        }
+      } else if (o.paymentMethod === 'upi_direct') {
+        if (o.paymentStatus === 'paid') directUpiPaidPaise += total;
+        else directUpiPendingPaise += total;
+      } else if (o.paymentMethod === 'razorpay') {
+        if (o.paymentStatus === 'paid') razorpayPaidPaise += total;
+      } else if (o.paymentMethod === 'upi') {
+        if (o.paymentStatus === 'paid') counterUpiPaise += total;
+        else unpaidCounterPaise += total;
+      } else if (o.paymentStatus === 'paid') {
+        cashPaise += total;
+      } else {
+        unpaidCounterPaise += total;
+      }
+    }
+
+    const cashExpensesPaise = expenses.filter((e) => e.paymentMode === 'cash').reduce((s, e) => s + (e.amountPaise || 0), 0);
+    const totalExpensesPaise = expenses.reduce((s, e) => s + (e.amountPaise || 0), 0);
+    const khataRepaymentsCollectedPaise = khataRepayments.reduce((s, k) => s + (k.amountPaise || 0), 0);
+    const openingCashPaise = openShifts.reduce((s, sh) => s + (sh.openingCashPaise || 0), 0);
+    const expectedDrawerCashPaise = openingCashPaise + cashPaise + khataRepaymentsCollectedPaise - cashExpensesPaise - refundsPaise;
+
+    res.json({
+      date: dateStr,
+      ordersCount: orders.length,
+      breakdown: {
+        cashPaise,
+        counterUpiPaise,
+        directUpiPaidPaise,
+        directUpiPendingPaise,
+        razorpayPaidPaise,
+        khataBilledPaise,
+        unpaidCounterPaise,
+        khataRepaymentsCollectedPaise,
+        cashExpensesPaise,
+        totalExpensesPaise,
+        refundsPaise,
+        openingCashPaise,
+        expectedDrawerCashPaise
+      },
+      openShifts,
+      closedShifts
+    });
+  } catch (error) {
+    res.status(500).json({ message: error.message });
+  }
+};
+
+export const recordDailyClosing = async (req, res) => {
+  try {
+    const actualDrawerCashPaise = Math.max(0, Math.round(Number(req.body.actualDrawerCashPaise ?? 0)));
+    const expectedDrawerCashPaise = Math.round(Number(req.body.expectedDrawerCashPaise ?? actualDrawerCashPaise));
+    const notes = String(req.body.notes || '').trim();
+    const variancePaise = actualDrawerCashPaise - expectedDrawerCashPaise;
+
+    // Close any open shift for current user if present
+    const openShift = await PosShift.findOne({ cashier: req.user._id, status: 'open' });
+    if (openShift) {
+      openShift.closedAt = new Date();
+      openShift.expectedClosingCashPaise = expectedDrawerCashPaise;
+      openShift.actualClosingCashPaise = actualDrawerCashPaise;
+      openShift.notes = notes;
+      openShift.status = 'closed';
+      await openShift.save();
+    }
+
+    await recordAudit({
+      actor: req.user,
+      action: 'daily_closing_recorded',
+      entityType: 'DailyClosing',
+      entityId: new Date().toISOString().slice(0, 10),
+      after: {
+        expectedDrawerCashPaise,
+        actualDrawerCashPaise,
+        variancePaise,
+        notes
+      },
+      req
+    });
+
+    res.status(201).json({
+      recordedAt: new Date().toISOString(),
+      expectedDrawerCashPaise,
+      actualDrawerCashPaise,
+      variancePaise,
+      notes,
+      shiftClosed: Boolean(openShift)
+    });
+  } catch (error) {
+    res.status(500).json({ message: error.message });
+  }
+};
+
+export const exportInventoryCsv = async (_req, res) => {
+  const products = await Product.find({ isArchived: { $ne: true } }).sort({ category: 1, name: 1 }).limit(2000).lean();
+  const header = 'SKU,Name,Category,Brand,BaseUnit,StockBaseQty,LowStockThreshold,PurchaseCostINR,MRP_INR,SellingPriceINR,VerifiedReal\n';
+  const rows = products.map((p) => [
+    csvSafeCell(p.sku),
+    csvSafeCell(p.name),
+    csvSafeCell(p.category),
+    csvSafeCell(p.brand || ''),
+    csvSafeCell(p.baseUnit),
+    p.stockBaseQty ?? 0,
+    p.lowStockThresholdBaseQty ?? 0,
+    ((p.purchaseCostPaise || 0) / 100).toFixed(2),
+    ((p.mrpPaise || 0) / 100).toFixed(2),
+    ((p.sellingPricePaise || 0) / 100).toFixed(2),
+    p.isVerifiedRealInventory ? 'YES' : 'SAMPLE'
+  ].join(',')).join('\n');
+
+  res.setHeader('Content-Type', 'text/csv');
+  res.setHeader('Content-Disposition', 'attachment; filename="khushi-kirana-inventory.csv"');
+  res.send(header + rows);
+};
+
+export const exportKhataCsv = async (_req, res) => {
+  const entries = await KhataLedgerEntry.find({})
+    .populate('customer', 'name phone customerCode')
+    .populate('supplier', 'name phone')
+    .sort({ createdAt: -1 })
+    .limit(2000)
+    .lean();
+  const header = 'Date,AccountType,PartyName,PartyPhone,EntryType,Direction,AmountINR,BalanceAfterINR,Note\n';
+  const rows = entries.map((e) => [
+    new Date(e.createdAt).toISOString(),
+    csvSafeCell(e.accountType),
+    csvSafeCell(e.customer?.name || e.supplier?.name || ''),
+    csvSafeCell(e.customer?.phone || e.supplier?.phone || ''),
+    csvSafeCell(e.entryType),
+    csvSafeCell(e.direction),
+    ((e.amountPaise || 0) / 100).toFixed(2),
+    ((e.balanceAfterPaise || 0) / 100).toFixed(2),
+    csvSafeCell(e.note || '')
+  ].join(',')).join('\n');
+
+  res.setHeader('Content-Type', 'text/csv');
+  res.setHeader('Content-Disposition', 'attachment; filename="khushi-kirana-khata.csv"');
+  res.send(header + rows);
+};
+
+export const exportPurchasesCsv = async (_req, res) => {
+  const [invoices, pos] = await Promise.all([
+    SupplierInvoice.find({}).populate('supplier', 'name phone').sort({ createdAt: -1 }).limit(1000).lean(),
+    PurchaseOrder.find({}).populate('supplier', 'name phone').sort({ createdAt: -1 }).limit(500).lean()
+  ]);
+  const header = 'Type,Date,ReferenceNumber,Supplier,Status,TotalINR,ItemsCount\n';
+  const invRows = invoices.map((inv) => [
+    'Invoice',
+    new Date(inv.createdAt).toISOString(),
+    csvSafeCell(inv.invoiceNumber || inv._id),
+    csvSafeCell(inv.supplier?.name || inv.supplierNameRaw || ''),
+    csvSafeCell(inv.status),
+    ((inv.totalAmountPaise || 0) / 100).toFixed(2),
+    (inv.lineItems || []).length
+  ].join(','));
+  const poRows = pos.map((po) => [
+    'PurchaseOrder',
+    new Date(po.createdAt).toISOString(),
+    csvSafeCell(po._id),
+    csvSafeCell(po.supplier?.name || ''),
+    csvSafeCell(po.status),
+    ((po.expectedTotalPaise || 0) / 100).toFixed(2),
+    (po.items || []).length
+  ].join(','));
+
+  res.setHeader('Content-Type', 'text/csv');
+  res.setHeader('Content-Disposition', 'attachment; filename="khushi-kirana-purchases.csv"');
+  res.send(header + [...invRows, ...poRows].join('\n'));
 };

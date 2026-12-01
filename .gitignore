@@ -12,6 +12,7 @@ frontend/.env
 admin-web/.env
 artifacts/
 backend/public/uploads/
+backend/backups/
 *.traineddata
 *.log
 .DS_Store

@@ -5,11 +5,42 @@ import { CheckSquare, Square, QrCode, PackageCheck, Truck, Bell, AlertTriangle }
 export default function OrdersPanel({ orders, onRefresh }) {
   const [filterMode, setFilterMode] = useState('all');
   const [otpInputs, setOtpInputs] = useState({});
+  const [utrInputs, setUtrInputs] = useState({});
   const [bagInputs, setBagInputs] = useState({});
   const [payCollected, setPayCollected] = useState({});
   const [partialOpen, setPartialOpen] = useState(null);
   const [partialQtys, setPartialQtys] = useState({});
   const [msg, setMsg] = useState('');
+
+  const handleConfirmDirectUpi = async (order, action = 'confirm') => {
+    setMsg('');
+    try {
+      const utr = utrInputs[order._id] ?? order.directUpiDetails?.submittedRef ?? '';
+      await AdminAPI.post(`/admin/orders/${order._id}/confirm-upi`, {
+        action,
+        verifiedUtr: utr,
+        rejectionReason: action === 'reject' ? 'Payment not visible in shopkeeper UPI/bank app' : undefined
+      });
+      setMsg(action === 'confirm' ? `Direct UPI confirmed for ${order.orderNumber}!` : `Marked UPI pending review for ${order.orderNumber}.`);
+      onRefresh();
+    } catch (err) {
+      setMsg(err.response?.data?.message || 'UPI confirmation failed');
+    }
+  };
+
+  const handleRefundWithRestock = async (orderId, restockItems = true) => {
+    setMsg('');
+    try {
+      await AdminAPI.post(`/admin/orders/${orderId}/refund`, {
+        reason: 'Customer return / cancellation refund',
+        restockItems
+      });
+      setMsg(restockItems ? 'Order refunded & items restocked to inventory!' : 'Order refunded.');
+      onRefresh();
+    } catch (err) {
+      setMsg(err.response?.data?.message || 'Refund failed');
+    }
+  };
 
   const handlePackToggle = async (orderId, itemId, packed) => {
     await AdminAPI.put(`/admin/orders/${orderId}/pack-item`, { itemId, packed });
@@ -265,6 +296,56 @@ export default function OrdersPanel({ orders, onRefresh }) {
                   className="min-h-[44px] px-4 rounded-xl bg-amber-600 text-white font-bold text-sm flex items-center gap-1.5"
                 >
                   <Truck className="w-4 h-4" /> Dispatch Out For Delivery
+                </button>
+              </div>
+            )}
+
+            {/* Direct Merchant UPI Manual Verification */}
+            {o.paymentMethod === 'upi_direct' && o.paymentStatus !== 'paid' && o.fulfillmentStatus !== 'cancelled' && (
+              <div className="p-3 rounded-xl bg-amber-50 border border-amber-300 space-y-2">
+                <div className="text-xs font-black text-amber-900">
+                  Direct Merchant UPI — Check your PhonePe / GPay / Bank App before confirming!
+                  {o.directUpiDetails?.submittedRef && (
+                    <span className="ml-2 px-2 py-0.5 rounded bg-white border font-mono">
+                      Customer Ref: {o.directUpiDetails.submittedRef}
+                    </span>
+                  )}
+                </div>
+                <div className="flex flex-wrap items-center gap-2">
+                  <input
+                    type="text"
+                    placeholder="Verified Bank UTR / Txn ID"
+                    value={utrInputs[o._id] ?? o.directUpiDetails?.submittedRef ?? ''}
+                    onChange={(e) => setUtrInputs({ ...utrInputs, [o._id]: e.target.value })}
+                    className="flex-1 min-h-[40px] px-3 rounded-xl border bg-white text-sm font-mono uppercase"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => handleConfirmDirectUpi(o, 'confirm')}
+                    className="min-h-[40px] px-4 rounded-xl bg-emerald-600 text-white font-black text-xs"
+                  >
+                    Confirm UPI Received
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleConfirmDirectUpi(o, 'reject')}
+                    className="min-h-[40px] px-3 rounded-xl bg-white border border-red-300 text-red-700 font-bold text-xs"
+                  >
+                    Not Received
+                  </button>
+                </div>
+              </div>
+            )}
+
+            {/* Paid Order Refund & Restock Control */}
+            {o.paymentStatus === 'paid' && !['refunded'].includes(o.paymentStatus) && (
+              <div className="flex justify-end pt-1">
+                <button
+                  type="button"
+                  onClick={() => handleRefundWithRestock(o._id, true)}
+                  className="text-xs font-bold text-red-600 underline"
+                >
+                  Process Return / Refund &amp; Restock Inventory
                 </button>
               </div>
             )}

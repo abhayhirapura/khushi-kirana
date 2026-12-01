@@ -44,9 +44,25 @@ const orderSchema = new mongoose.Schema({
   paymentStatus: { type: String, enum: PAYMENT_STATUSES, required: true, default: 'unpaid', index: true },
   paymentMethod: {
     type: String,
-    enum: ['razorpay', 'pay_at_store', 'cod', 'upi_on_delivery', 'khata', 'cash', 'upi', 'split'],
+    enum: ['razorpay', 'pay_at_store', 'cod', 'upi_on_delivery', 'upi_direct', 'khata', 'cash', 'upi', 'split'],
     required: true,
     default: 'pay_at_store'
+  },
+
+  directUpiDetails: {
+    merchantUpiId: { type: String, default: '' },
+    merchantPayeeName: { type: String, default: '' },
+    upiUri: { type: String, default: '' },
+    submittedRef: { type: String, default: '' },
+    verifiedUtr: { type: String, default: '' },
+    verificationStatus: {
+      type: String,
+      enum: ['none', 'awaiting_payment', 'submitted', 'pending_shopkeeper_verification', 'verified', 'rejected'],
+      default: 'none'
+    },
+    confirmedBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User' },
+    confirmedAt: { type: Date },
+    rejectionReason: { type: String, default: '' }
   },
 
   orderItems: { type: [orderItemSchema], validate: [(v) => v.length > 0, 'Order must contain items'] },
@@ -215,6 +231,15 @@ orderSchema.statics.toCustomerDTO = function (doc) {
       deliveredAt: obj.deliveryDetails?.deliveredAt
     } : undefined,
     statusHistory: obj.statusHistory || [],
+    directUpiDetails: obj.paymentMethod === 'upi_direct' && obj.directUpiDetails ? {
+      merchantUpiId: obj.directUpiDetails.merchantUpiId,
+      merchantPayeeName: obj.directUpiDetails.merchantPayeeName,
+      upiUri: obj.directUpiDetails.upiUri,
+      submittedRef: obj.directUpiDetails.submittedRef,
+      verificationStatus: obj.directUpiDetails.verificationStatus,
+      confirmedAt: obj.directUpiDetails.confirmedAt,
+      rejectionReason: obj.directUpiDetails.rejectionReason
+    } : undefined,
     partialFulfilmentProposal: obj.partialFulfilmentProposal?.status && obj.partialFulfilmentProposal.status !== 'none'
       ? obj.partialFulfilmentProposal
       : undefined,

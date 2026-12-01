@@ -9,6 +9,7 @@ import {
   rescheduleMyPickup,
   getOrderInvoice,
   customerRespondPartialFulfilment,
+  submitCustomerUpiReference,
   getAvailableDeliveryOrders,
   getAssignedDeliveryOrders,
   selfAssignDeliveryOrder,
@@ -29,6 +30,7 @@ router.get('/:id/invoice', protect, getOrderInvoice);
 router.post('/:id/cancel', protect, cancelMyOrder);
 router.put('/:id/reschedule-pickup', protect, rescheduleMyPickup);
 router.post('/:id/partial-response', protect, customerRespondPartialFulfilment);
+router.post('/:id/upi-reference', protect, submitCustomerUpiReference);
 
 // Delivery partner routes
 router.get('/delivery/available', protect, delivery, getAvailableDeliveryOrders);

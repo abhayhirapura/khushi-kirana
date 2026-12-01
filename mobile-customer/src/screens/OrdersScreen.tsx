@@ -8,7 +8,8 @@ import {
   Linking,
   ActivityIndicator,
   RefreshControl,
-  Alert
+  Alert,
+  TextInput
 } from 'react-native';
 import { useFocusEffect } from '@react-navigation/native';
 import { BUSINESS_CONTACT, buildTelUrl, buildWhatsAppUrl, buildStoreMapsUrl } from '@khushi/shared';
@@ -21,6 +22,7 @@ export default function OrdersScreen({ navigation }: any) {
   const [loading, setLoading] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [utrMap, setUtrMap] = useState<Record<string, string>>({});
 
   const loadOrders = useCallback(
     async (isPull = false) => {
@@ -139,6 +141,44 @@ export default function OrdersScreen({ navigation }: any) {
               {item.pickupDetails?.pickupOtp && item.fulfillmentStatus !== 'completed' && item.fulfillmentStatus !== 'cancelled' && (
                 <View style={styles.otpBadge}>
                   <Text style={styles.otp}>Pickup OTP: {item.pickupDetails.pickupOtp}</Text>
+                </View>
+              )}
+              {item.paymentMethod === 'upi_direct' && item.paymentStatus !== 'paid' && item.fulfillmentStatus !== 'cancelled' && (
+                <View style={{ backgroundColor: '#fffbeb', padding: 10, borderRadius: 10, borderWidth: 1, borderColor: '#fcd34d', marginVertical: 6, gap: 6 }}>
+                  <Text style={{ fontWeight: '900', fontSize: 12, color: '#92400e' }}>
+                    Direct UPI ({item.directUpiDetails?.verificationStatus === 'submitted' ? 'Pending Shopkeeper Verification' : 'Awaiting Payment'})
+                  </Text>
+                  {item.directUpiDetails?.upiUri ? (
+                    <TouchableOpacity
+                      onPress={() => Linking.openURL(item.directUpiDetails.upiUri)}
+                      style={[styles.refreshBtn, { backgroundColor: '#15803d', alignSelf: 'flex-start' }]}
+                    >
+                      <Text style={[styles.refreshText, { fontSize: 12 }]}>Pay via UPI App</Text>
+                    </TouchableOpacity>
+                  ) : null}
+                  <View style={{ flexDirection: 'row', gap: 6, alignItems: 'center' }}>
+                    <TextInput
+                      placeholder={item.directUpiDetails?.submittedRef ? `Ref: ${item.directUpiDetails.submittedRef}` : 'Enter UPI Ref / UTR'}
+                      value={utrMap[item._id] || ''}
+                      onChangeText={(t) => setUtrMap((p) => ({ ...p, [item._id]: t }))}
+                      style={{ flex: 1, borderWidth: 1, borderColor: '#cbd5e1', borderRadius: 8, paddingHorizontal: 8, minHeight: 36, backgroundColor: '#fff', fontSize: 12 }}
+                    />
+                    <TouchableOpacity
+                      onPress={async () => {
+                        try {
+                          await MobileAPI.post(`/orders/${item._id}/upi-reference`, { utrRef: utrMap[item._id] || '' });
+                          Alert.alert('Submitted', 'UPI reference sent. Shopkeeper will confirm after checking bank app.');
+                          setUtrMap((p) => ({ ...p, [item._id]: '' }));
+                          loadOrders(false);
+                        } catch (err: any) {
+                          Alert.alert('UPI Error', formatApiError(err, 'Invalid UTR'));
+                        }
+                      }}
+                      style={[styles.refreshBtn, { backgroundColor: '#0f172a' }]}
+                    >
+                      <Text style={[styles.refreshText, { fontSize: 11 }]}>Submit UTR</Text>
+                    </TouchableOpacity>
+                  </View>
                 </View>
               )}
               <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: 10 }}>

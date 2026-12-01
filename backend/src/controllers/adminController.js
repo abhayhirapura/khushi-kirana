@@ -4,14 +4,19 @@ import Product from '../models/Product.js';
 import StoreSettings from '../models/StoreSettings.js';
 import { PricingRule, PriceHistory } from '../models/Pricing.js';
 import { AuditLog, Coupon, Expense, ProductRequest } from '../models/Operations.js';
-import { StockMovement } from '../models/Inventory.js';
+import { StockMovement, InventoryBatch } from '../models/Inventory.js';
 import { Supplier, SupplierInvoice } from '../models/Supplier.js';
 import { KhataLedgerEntry } from '../models/Khata.js';
 import { getInventoryAnalytics, restoreInventory, atomicDeductInventory } from '../services/inventoryService.js';
 import { approvePendingPriceChange, rollbackPriceChange } from '../services/pricingEngineService.js';
 import { recordAudit } from '../services/auditService.js';
 import { emitRealtimeEvent } from '../services/notificationService.js';
-import { buildBackupSnapshot, restoreBackupSnapshot } from '../services/backupService.js';
+import {
+  buildBackupSnapshot,
+  restoreBackupSnapshot,
+  writeBackupSnapshotToDisk,
+  listBackupSnapshots
+} from '../services/backupService.js';
 import { getAiProviderStatus } from '../services/aiProviderAdapter.js';
 import { getSmsProviderStatus } from '../services/smsProviderAdapter.js';
 import { getPaymentCapabilities } from '../services/paymentService.js';
@@ -516,4 +521,156 @@ export const adminVerifyRealProduct = async (req, res) => {
   await product.save();
   emitRealtimeEvent('storefront', 'product:updated', { productId: product._id });
   res.json(product);
+};
+
+export const getOwnerPaymentSettings = async (_req, res) => {
+  const settings = await StoreSettings.getSingleton();
+  res.json({
+    paymentSettings: settings.paymentSettings || {
+      directUpiEnabled: false,
+      merchantUpiId: '',
+      merchantPayeeName: settings.storeName || 'Khushi Kirana',
+      merchantQrImageUrl: '',
+      razorpayEnabled: false
+    },
+    setupPreferences: {
+      acceptCashAtStore: settings.setupWizard?.acceptCashAtStore !== false,
+      acceptUpiAtStore: settings.setupWizard?.acceptUpiAtStore !== false,
+      acceptOnlineRazorpay: settings.setupWizard?.acceptOnlineRazorpay !== false,
+      acceptKhata: settings.setupWizard?.acceptKhata !== false
+    },
+    gatewayCapabilities: getPaymentCapabilities()
+  });
+};
+
+export const updateOwnerPaymentSettings = async (req, res) => {
+  try {
+    const settings = await StoreSettings.getSingleton();
+    const prev = settings.paymentSettings?.toObject?.() ?? settings.paymentSettings ?? {};
+    const {
+      directUpiEnabled,
+      merchantUpiId,
+      merchantPayeeName,
+      merchantQrImageUrl,
+      razorpayEnabled,
+      gatewayFeeNote,
+      settlementNote
+    } = req.body;
+
+    const cleanUpiId = merchantUpiId !== undefined ? String(merchantUpiId).trim() : (prev.merchantUpiId || '');
+    const cleanEnabled = directUpiEnabled !== undefined ? Boolean(directUpiEnabled) : Boolean(prev.directUpiEnabled);
+
+    if (cleanUpiId && !/^[a-zA-Z0-9._-]{2,}@[a-zA-Z0-9._-]{2,}$/.test(cleanUpiId)) {
+      return res.status(400).json({ message: 'Invalid UPI ID format. Example: 9329341756@ybl or shopname@okaxis' });
+    }
+    if (cleanEnabled && !cleanUpiId) {
+      return res.status(400).json({ message: 'Enter Merchant UPI ID before enabling Direct Merchant UPI' });
+    }
+    if (merchantQrImageUrl !== undefined && String(merchantQrImageUrl).trim()) {
+      const qr = String(merchantQrImageUrl).trim();
+      if (!/^(\/uploads\/|https?:\/\/|data:image\/)/i.test(qr)) {
+        return res.status(400).json({ message: 'Merchant QR image URL must be an uploaded asset or https URL' });
+      }
+    }
+
+    settings.paymentSettings = {
+      directUpiEnabled: cleanEnabled,
+      merchantUpiId: cleanUpiId,
+      merchantPayeeName: merchantPayeeName !== undefined
+        ? (String(merchantPayeeName).trim() || settings.storeName || 'Khushi Kirana')
+        : (prev.merchantPayeeName || settings.storeName || 'Khushi Kirana'),
+      merchantQrImageUrl: merchantQrImageUrl !== undefined ? String(merchantQrImageUrl).trim() : (prev.merchantQrImageUrl || ''),
+      razorpayEnabled: razorpayEnabled !== undefined ? Boolean(razorpayEnabled) : Boolean(prev.razorpayEnabled),
+      gatewayFeeNote: gatewayFeeNote !== undefined ? String(gatewayFeeNote).trim() : prev.gatewayFeeNote,
+      settlementNote: settlementNote !== undefined ? String(settlementNote).trim() : prev.settlementNote
+    };
+    if (razorpayEnabled !== undefined) {
+      settings.setupWizard = {
+        ...(settings.setupWizard?.toObject?.() ?? settings.setupWizard ?? {}),
+        acceptOnlineRazorpay: Boolean(razorpayEnabled)
+      };
+    }
+
+    await settings.save();
+    await recordAudit({
+      actor: req.user,
+      action: 'owner_payment_settings_updated',
+      entityType: 'StoreSettings',
+      entityId: settings._id,
+      before: prev,
+      after: settings.paymentSettings,
+      req
+    });
+    emitRealtimeEvent('storefront', 'store:config', {
+      paymentSettings: {
+        directUpiEnabled: settings.paymentSettings.directUpiEnabled,
+        merchantUpiId: settings.paymentSettings.directUpiEnabled ? settings.paymentSettings.merchantUpiId : '',
+        merchantPayeeName: settings.paymentSettings.merchantPayeeName,
+        merchantQrImageUrl: settings.paymentSettings.directUpiEnabled ? settings.paymentSettings.merchantQrImageUrl : '',
+        razorpayEnabled: settings.paymentSettings.razorpayEnabled
+      }
+    });
+
+    res.json({ paymentSettings: settings.paymentSettings });
+  } catch (error) {
+    res.status(500).json({ message: error.message });
+  }
+};
+
+export const getInventoryMovements = async (req, res) => {
+  const { productId, movementType, expiringWithinDays = 45 } = req.query;
+  const moveFilter = {};
+  if (productId) moveFilter.product = productId;
+  if (movementType) moveFilter.movementType = movementType;
+
+  const expiryCutoff = new Date(Date.now() + Number(expiringWithinDays) * 24 * 60 * 60 * 1000);
+
+  const [movements, batches, expiringBatches] = await Promise.all([
+    StockMovement.find(moveFilter)
+      .populate('product', 'name sku baseUnit')
+      .populate('performedBy', 'name role')
+      .sort({ createdAt: -1 })
+      .limit(120)
+      .lean(),
+    InventoryBatch.find({ remainingBaseQty: { $gt: 0 } })
+      .populate('product', 'name sku baseUnit')
+      .sort({ expiryDate: 1, receivedAt: 1 })
+      .limit(120)
+      .lean(),
+    InventoryBatch.find({
+      remainingBaseQty: { $gt: 0 },
+      expiryDate: { $lte: expiryCutoff }
+    })
+      .populate('product', 'name sku baseUnit')
+      .sort({ expiryDate: 1 })
+      .limit(50)
+      .lean()
+  ]);
+
+  res.json({
+    movements,
+    batches,
+    expiringBatches,
+    expiredCount: batches.filter((b) => b.expiryDate && new Date(b.expiryDate) < new Date()).length
+  });
+};
+
+export const adminListDiskBackups = async (_req, res) => {
+  res.json(listBackupSnapshots());
+};
+
+export const adminRunDiskBackup = async (req, res) => {
+  try {
+    const info = await writeBackupSnapshotToDisk({ label: req.body?.label || 'manual' });
+    await recordAudit({
+      actor: req.user,
+      action: 'disk_backup_created',
+      entityType: 'System',
+      after: { filename: info.filename, sizeBytes: info.sizeBytes },
+      req
+    });
+    res.status(201).json(info);
+  } catch (error) {
+    res.status(500).json({ message: error.message });
+  }
 };

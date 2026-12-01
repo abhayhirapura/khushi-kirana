@@ -79,9 +79,32 @@ export const createPosSale = async (req, res) => {
       const baseUnitQtyPerItem = row.customBaseQty || variant?.baseUnitQty || (product.baseUnit === 'unit' ? 1 : 1000);
       const totalBaseQty = baseUnitQtyPerItem * qty;
 
-      const unitPricePaise = row.customBaseQty
+      const standardUnitPricePaise = row.customBaseQty
         ? Math.round((product.sellingPricePaise / Math.max(1, product.costReferenceBaseQty || 1000)) * row.customBaseQty)
         : (variant ? variant.sellingPricePaise : product.sellingPricePaise);
+
+      let unitPricePaise = standardUnitPricePaise;
+      if (row.overrideUnitPricePaise !== undefined && row.overrideUnitPricePaise !== null && row.overrideUnitPricePaise !== '') {
+        if (!['owner', 'admin'].includes(req.user.role)) {
+          return res.status(403).json({ message: 'Only owner/admin can override POS line price' });
+        }
+        const overridePaise = Math.round(Number(row.overrideUnitPricePaise));
+        if (!Number.isFinite(overridePaise) || overridePaise < 0) {
+          return res.status(400).json({ message: 'Invalid price override amount' });
+        }
+        if (overridePaise !== standardUnitPricePaise) {
+          unitPricePaise = overridePaise;
+          await recordAudit({
+            actor: req.user,
+            action: 'pos_price_override',
+            entityType: 'Product',
+            entityId: product._id,
+            before: { standardUnitPricePaise },
+            after: { overridePaise, reason: row.overrideReason || 'Counter negotiation/bulk rate' },
+            req
+          });
+        }
+      }
       const lineGrossPaise = unitPricePaise * qty;
 
       const taxCalc = calculateLineTax({

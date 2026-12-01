@@ -25,7 +25,8 @@ import {
   Navigation,
   Phone,
   MessageCircle,
-  MapPin
+  MapPin,
+  QrCode
 } from 'lucide-react';
 
 const Checkout = () => {
@@ -284,6 +285,15 @@ const Checkout = () => {
             </div>
           )}
           <p className="text-sm font-bold">Payable Total: ₹{((o.pricing?.totalPayablePaise || 0) / 100).toFixed(2)}</p>
+          {o.paymentMethod === 'upi_direct' && o.directUpiDetails?.upiUri && (
+            <div className="p-4 rounded-2xl bg-amber-50 border border-amber-300 space-y-2 text-left">
+              <div className="text-xs font-black text-amber-900">DIRECT MERCHANT UPI (PENDING VERIFICATION)</div>
+              <div className="text-xs">Payee: <strong>{o.directUpiDetails.merchantPayeeName}</strong> ({o.directUpiDetails.merchantUpiId})</div>
+              <a href={o.directUpiDetails.upiUri} className="inline-block px-4 py-2 rounded-xl bg-emerald-600 text-white text-xs font-black">
+                Open UPI App to Pay ₹{((o.pricing?.totalPayablePaise || 0) / 100).toFixed(2)}
+              </a>
+            </div>
+          )}
         </div>
       </div>
     );
@@ -529,6 +539,19 @@ const Checkout = () => {
           {/* Step 2: Payment Options */}
           <div className="bg-white dark:bg-slate-900 p-5 rounded-2xl border-2 border-emerald-100 dark:border-slate-800 space-y-3">
             <h2 className="font-black text-lg">{strings.step2Payment}</h2>
+
+            {storeConfig?.paymentSettings?.directUpiEnabled && storeConfig?.paymentSettings?.merchantUpiId && (
+              <label className={`flex items-start gap-3 p-4 rounded-2xl border-2 cursor-pointer min-h-[64px] ${paymentMethod === 'upi_direct' ? 'border-emerald-600 bg-emerald-50/70' : 'border-slate-200'}`}>
+                <input type="radio" name="pay" checked={paymentMethod === 'upi_direct'} onChange={() => setPaymentMethod('upi_direct')} className="w-5 h-5 accent-emerald-600 mt-0.5" />
+                <QrCode className="w-5 h-5 text-emerald-600 shrink-0 mt-0.5" />
+                <div>
+                  <span className="font-bold text-sm block">Direct Merchant UPI (GPay / PhonePe / Paytm — Zero Fee)</span>
+                  <span className="text-xs text-slate-600">
+                    Pay to <strong>{storeConfig.paymentSettings.merchantPayeeName || 'Khushi Kirana'}</strong> ({storeConfig.paymentSettings.merchantUpiId}). Status remains Pending until shopkeeper verifies bank receipt.
+                  </span>
+                </div>
+              </label>
+            )}
 
             <label className={`flex items-center gap-3 p-4 rounded-2xl border-2 cursor-pointer min-h-[60px] ${paymentMethod === 'razorpay' ? 'border-emerald-600 bg-emerald-50/70' : 'border-slate-200'}`}>
               <input type="radio" name="pay" checked={paymentMethod === 'razorpay'} onChange={() => setPaymentMethod('razorpay')} className="w-5 h-5 accent-emerald-600" />

@@ -1,3 +1,6 @@
+import fs from 'fs';
+import path from 'path';
+import { fileURLToPath } from 'url';
 import StoreSettings from '../models/StoreSettings.js';
 import Product from '../models/Product.js';
 import { Supplier } from '../models/Supplier.js';
@@ -76,4 +79,87 @@ export async function restoreBackupSnapshot(snapshot, { wipeExisting = false } =
     wipeExisting: Boolean(wipeExisting),
     restoredCounts
   };
+}
+
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = path.dirname(__filename);
+
+export function getBackupDirectory() {
+  return process.env.BACKUP_DIR
+    ? path.resolve(process.env.BACKUP_DIR)
+    : path.resolve(__dirname, '../../backups');
+}
+
+export async function writeBackupSnapshotToDisk({ label = 'manual' } = {}) {
+  const dir = getBackupDirectory();
+  fs.mkdirSync(dir, { recursive: true });
+  const snapshot = await buildBackupSnapshot();
+  const safeLabel = String(label).replace(/[^a-z0-9_-]/gi, '').toLowerCase() || 'manual';
+  const stamp = new Date().toISOString().replace(/[:.]/g, '-');
+  const filename = `khushi-backup-${safeLabel}-${stamp}.json`;
+  const filePath = path.join(dir, filename);
+  const content = JSON.stringify(snapshot, null, 2);
+  fs.writeFileSync(filePath, content, 'utf8');
+
+  // Prune old snapshots beyond 30 files
+  const entries = fs.readdirSync(dir)
+    .filter((f) => f.startsWith('khushi-backup-') && f.endsWith('.json'))
+    .sort()
+    .reverse();
+  for (const stale of entries.slice(30)) {
+    try { fs.unlinkSync(path.join(dir, stale)); } catch {}
+  }
+
+  return {
+    filename,
+    filePath,
+    sizeBytes: Buffer.byteLength(content, 'utf8'),
+    createdAt: new Date().toISOString(),
+    collections: Object.keys(snapshot.collections || {})
+  };
+}
+
+export function listBackupSnapshots() {
+  const dir = getBackupDirectory();
+  if (!fs.existsSync(dir)) return { directory: dir, snapshots: [] };
+  const snapshots = fs.readdirSync(dir)
+    .filter((f) => f.startsWith('khushi-backup-') && f.endsWith('.json'))
+    .map((filename) => {
+      const st = fs.statSync(path.join(dir, filename));
+      return {
+        filename,
+        sizeBytes: st.size,
+        createdAt: st.mtime.toISOString()
+      };
+    })
+    .sort((a, b) => (a.createdAt < b.createdAt ? 1 : -1));
+  return { directory: dir, snapshots };
+}
+
+let backupIntervalHandle = null;
+export function scheduleAutomatedBackups() {
+  if (process.env.NODE_ENV === 'test' || backupIntervalHandle) return null;
+  const intervalMs = Math.max(60 * 60 * 1000, Number(process.env.BACKUP_INTERVAL_MS) || 24 * 60 * 60 * 1000);
+  // Write startup backup shortly after boot if none exists today, then on interval
+  setTimeout(async () => {
+    try {
+      const { snapshots } = listBackupSnapshots();
+      const today = new Date().toISOString().slice(0, 10);
+      if (!snapshots.some((s) => s.createdAt.startsWith(today))) {
+        await writeBackupSnapshotToDisk({ label: 'auto' });
+      }
+    } catch (err) {
+      console.error('[BackupScheduler] Startup check failed:', err.message);
+    }
+  }, 15000).unref();
+
+  backupIntervalHandle = setInterval(async () => {
+    try {
+      await writeBackupSnapshotToDisk({ label: 'auto' });
+    } catch (err) {
+      console.error('[BackupScheduler] Interval backup failed:', err.message);
+    }
+  }, intervalMs);
+  backupIntervalHandle.unref();
+  return backupIntervalHandle;
 }

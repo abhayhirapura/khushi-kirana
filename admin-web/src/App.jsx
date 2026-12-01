@@ -75,6 +75,10 @@ export default function App() {
   const [totpCode, setTotpCode] = useState('');
   const [needs2FA, setNeeds2FA] = useState(false);
   const [loginError, setLoginError] = useState('');
+  const [recoveryMode, setRecoveryMode] = useState(false);
+  const [recOtp, setRecOtp] = useState('');
+  const [recNewPass, setRecNewPass] = useState('');
+  const [recMsg, setRecMsg] = useState('');
 
   const [advancedMode, setAdvancedMode] = useState(false);
   const [activeTab, setActiveTab] = useState('orders');
@@ -185,30 +189,79 @@ export default function App() {
           </div>
 
           {loginError && <div className="p-3 rounded-xl bg-red-50 text-red-700 font-bold text-sm">{loginError}</div>}
+          {recMsg && <div className="p-3 rounded-xl bg-emerald-50 text-emerald-800 font-bold text-xs">{recMsg}</div>}
 
-          <form onSubmit={handleLogin} className="space-y-4">
-            <input type="text" required placeholder="Staff Email or Mobile" value={loginId} onChange={(e) => setLoginId(e.target.value)} className="w-full min-h-[48px] px-4 rounded-xl border-2 border-slate-200 font-medium" />
-            <input type="password" required placeholder="Password" value={password} onChange={(e) => setPassword(e.target.value)} className="w-full min-h-[48px] px-4 rounded-xl border-2 border-slate-200 font-medium" />
-            {needs2FA && (
-              <input type="text" required placeholder="6-digit 2FA Code" value={totpCode} onChange={(e) => setTotpCode(e.target.value)} className="w-full min-h-[48px] px-4 rounded-xl border-2 border-emerald-500 font-black text-center tracking-widest" />
-            )}
-            <button type="submit" className="w-full min-h-[48px] rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-black">
-              Sign In to Shopkeeper Dashboard
-            </button>
-          </form>
+          {!recoveryMode ? (
+            <form onSubmit={handleLogin} className="space-y-4">
+              <input type="text" required placeholder="Staff Email or Mobile" value={loginId} onChange={(e) => setLoginId(e.target.value)} className="w-full min-h-[48px] px-4 rounded-xl border-2 border-slate-200 font-medium" />
+              <input type="password" required placeholder="Password" value={password} onChange={(e) => setPassword(e.target.value)} className="w-full min-h-[48px] px-4 rounded-xl border-2 border-slate-200 font-medium" />
+              {needs2FA && (
+                <input type="text" required placeholder="6-digit 2FA Code" value={totpCode} onChange={(e) => setTotpCode(e.target.value)} className="w-full min-h-[48px] px-4 rounded-xl border-2 border-emerald-500 font-black text-center tracking-widest" />
+              )}
+              <button type="submit" className="w-full min-h-[48px] rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-black">
+                Sign In to Shopkeeper Dashboard
+              </button>
+              <button type="button" onClick={() => { setRecoveryMode(true); setRecMsg(''); setLoginError(''); }} className="w-full text-xs font-bold text-emerald-700 underline">
+                Forgot Owner Password? Recover with OTP
+              </button>
+            </form>
+          ) : (
+            <div className="space-y-3">
+              <input type="text" placeholder="Owner Registered Email or Phone" value={loginId} onChange={(e) => setLoginId(e.target.value)} className="w-full min-h-[44px] px-4 rounded-xl border-2 border-slate-200 font-medium text-sm" />
+              <button
+                type="button"
+                onClick={async () => {
+                  try {
+                    const payload = loginId.includes('@') ? { email: loginId } : { phone: loginId };
+                    const { data } = await AdminAPI.post('/admin/auth/recovery/request', payload);
+                    setRecMsg(data.devOtp ? `${data.message} (Dev OTP: ${data.devOtp})` : data.message);
+                  } catch (err) {
+                    setLoginError(err.response?.data?.message || 'Unable to request OTP');
+                  }
+                }}
+                className="w-full min-h-[42px] rounded-xl bg-slate-900 text-white font-bold text-xs"
+              >
+                Send Owner Recovery OTP
+              </button>
+              <input type="text" placeholder="6-digit Recovery OTP" value={recOtp} onChange={(e) => setRecOtp(e.target.value)} className="w-full min-h-[44px] px-4 rounded-xl border-2 border-slate-200 text-sm" />
+              <input type="password" placeholder="New Strong Password (min 8 chars)" value={recNewPass} onChange={(e) => setRecNewPass(e.target.value)} className="w-full min-h-[44px] px-4 rounded-xl border-2 border-slate-200 text-sm" />
+              <button
+                type="button"
+                onClick={async () => {
+                  try {
+                    const payload = { ...(loginId.includes('@') ? { email: loginId } : { phone: loginId }), otp: recOtp, newPassword: recNewPass };
+                    const { data } = await AdminAPI.post('/admin/auth/recovery/confirm', payload);
+                    setRecMsg(data.message);
+                    setRecoveryMode(false);
+                  } catch (err) {
+                    setLoginError(err.response?.data?.message || 'Password reset failed');
+                  }
+                }}
+                className="w-full min-h-[44px] rounded-xl bg-emerald-600 text-white font-black text-sm"
+              >
+                Reset Password &amp; Sign In
+              </button>
+              <button type="button" onClick={() => setRecoveryMode(false)} className="w-full text-xs font-bold text-slate-500 underline">
+                Back to Login
+              </button>
+            </div>
+          )}
         </div>
       </div>
     );
   }
 
-  const simpleTiles = [
+  const primaryTiles = [
     { id: 'orders', label: t.orders, count: stats?.cards?.pendingPickupCount, icon: ShoppingBag },
+    { id: 'pos', label: t.pos, icon: Receipt },
     { id: 'products', label: t.products, count: stats?.cards?.lowStockCount ? `${stats.cards.lowStockCount} Low` : null, icon: Plus },
     { id: 'scanner', label: t.scanner, count: stats?.cards?.pendingInvoicesCount, icon: FileScan },
-    { id: 'pos', label: t.pos, icon: Receipt },
-    { id: 'accounting', label: t.accounting, count: `₹${((stats?.cards?.todaySalesPaise || 0) / 100).toFixed(0)}`, icon: IndianRupee },
     { id: 'khata', label: t.khata, count: `₹${((stats?.cards?.totalKhataOutstandingPaise || 0) / 100).toFixed(0)}`, icon: BookOpen },
-    { id: 'store-settings', label: t.storeSettings, count: stats?.storeSettings && !isStoreAddressConfigured(stats.storeSettings.address) ? 'Setup' : null, icon: Store },
+    { id: 'accounting', label: `${t.accounting} & Closing`, count: `₹${((stats?.cards?.todaySalesPaise || 0) / 100).toFixed(0)}`, icon: IndianRupee }
+  ];
+
+  const ownerSecondaryTiles = [
+    { id: 'store-settings', label: `${t.storeSettings} & UPI`, count: stats?.storeSettings && !isStoreAddressConfigured(stats.storeSettings.address) ? 'Setup' : null, icon: Store },
     { id: 'setup-wizard', label: 'Setup Wizard', count: stats?.storeSettings?.setupWizard?.isCompleted ? 'Ready' : 'Start', icon: Sparkles },
     { id: 'assistant', label: t.assistant, icon: Bot }
   ];
@@ -266,48 +319,68 @@ export default function App() {
       </header>
 
       <main className="max-w-7xl mx-auto px-4 sm:px-6 py-6 space-y-6">
-        {/* Big Simple Mode Navigation Tiles */}
-        <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-8 gap-3">
-          {simpleTiles.map((tile) => (
-            <button
-              key={tile.id}
-              type="button"
-              onClick={() => setActiveTab(tile.id)}
-              className={`p-4 rounded-2xl border-2 text-left transition min-h-[96px] flex flex-col justify-between ${
-                activeTab === tile.id ? 'bg-emerald-600 text-white border-emerald-600 shadow-lg' : 'bg-white text-slate-800 border-emerald-100 hover:border-emerald-400'
-              }`}
-            >
-              <div className="flex items-center justify-between">
-                <tile.icon className="w-6 h-6" />
-                {tile.count !== undefined && tile.count !== null && (
-                  <span className={`text-xs font-black px-2 py-0.5 rounded-full ${activeTab === tile.id ? 'bg-white/20' : 'bg-emerald-100 text-emerald-800'}`}>
-                    {tile.count}
-                  </span>
-                )}
-              </div>
-              <span className="font-black text-sm leading-tight mt-2">{tile.label}</span>
-            </button>
-          ))}
+        {/* Daily Operations Tiles */}
+        <div className="space-y-3">
+          <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
+            {primaryTiles.map((tile) => (
+              <button
+                key={tile.id}
+                type="button"
+                onClick={() => setActiveTab(tile.id)}
+                className={`p-4 rounded-2xl border-2 text-left transition min-h-[92px] flex flex-col justify-between ${
+                  activeTab === tile.id ? 'bg-emerald-600 text-white border-emerald-600 shadow-lg' : 'bg-white text-slate-800 border-emerald-100 hover:border-emerald-400'
+                }`}
+              >
+                <div className="flex items-center justify-between">
+                  <tile.icon className="w-6 h-6" />
+                  {tile.count !== undefined && tile.count !== null && (
+                    <span className={`text-xs font-black px-2 py-0.5 rounded-full ${activeTab === tile.id ? 'bg-white/20' : 'bg-emerald-100 text-emerald-800'}`}>
+                      {tile.count}
+                    </span>
+                  )}
+                </div>
+                <span className="font-black text-sm leading-tight mt-2">{tile.label}</span>
+              </button>
+            ))}
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2 bg-white px-3 py-2.5 rounded-2xl border border-slate-200">
+            <span className="text-[11px] font-black uppercase text-slate-500 mr-1">Owner &amp; Business Tools:</span>
+            {ownerSecondaryTiles.map((tile) => (
+              <button
+                key={tile.id}
+                type="button"
+                onClick={() => setActiveTab(tile.id)}
+                className={`min-h-[38px] px-3.5 rounded-xl text-xs font-bold inline-flex items-center gap-1.5 ${
+                  activeTab === tile.id ? 'bg-slate-900 text-white' : 'bg-slate-100 text-slate-800 hover:bg-slate-200'
+                }`}
+              >
+                <tile.icon className="w-4 h-4" />
+                <span>{tile.label}</span>
+                {tile.count && <span className="px-1.5 py-0.5 rounded bg-emerald-200 text-emerald-900 text-[10px] font-black">{tile.count}</span>}
+              </button>
+            ))}
+          </div>
         </div>
 
         {advancedMode && (
           <div className="flex flex-wrap gap-2 bg-white p-3 rounded-2xl border">
             <button type="button" onClick={() => setActiveTab('crm')} className={`px-4 py-2 rounded-xl text-xs font-bold ${activeTab === 'crm' ? 'bg-slate-900 text-white' : 'bg-slate-100'}`}>Customer CRM</button>
-            <button type="button" onClick={() => setActiveTab('accounting')} className={`px-4 py-2 rounded-xl text-xs font-bold ${activeTab === 'accounting' ? 'bg-slate-900 text-white' : 'bg-slate-100'}`}>P&L + Pricing History</button>
+            <button type="button" onClick={() => setActiveTab('accounting')} className={`px-4 py-2 rounded-xl text-xs font-bold ${activeTab === 'accounting' ? 'bg-slate-900 text-white' : 'bg-slate-100'}`}>P&amp;L + Closing + Pricing History</button>
             <button type="button" onClick={() => setActiveTab('ops')} className={`px-4 py-2 rounded-xl text-xs font-bold ${activeTab === 'ops' ? 'bg-slate-900 text-white' : 'bg-slate-100'}`}>Suppliers, Rules, Staff, Audits</button>
-            <button type="button" onClick={() => setActiveTab('assistant')} className={`px-4 py-2 rounded-xl text-xs font-bold ${activeTab === 'assistant' ? 'bg-slate-900 text-white' : 'bg-slate-100'}`}>Auto-Pilot & 2FA</button>
+            <button type="button" onClick={() => setActiveTab('assistant')} className={`px-4 py-2 rounded-xl text-xs font-bold ${activeTab === 'assistant' ? 'bg-slate-900 text-white' : 'bg-slate-100'}`}>Auto-Pilot &amp; 2FA</button>
           </div>
         )}
 
         {activeTab === 'orders' && <OrdersPanel orders={orders} onRefresh={refreshAll} />}
         {activeTab === 'products' && <ProductsInventoryPanel products={products} inventoryAnalytics={inventoryAnalytics} onRefresh={refreshAll} />}
         {activeTab === 'scanner' && <InvoiceScannerPanel invoices={invoices} onRefresh={refreshAll} />}
-        {activeTab === 'pos' && <PosPanel products={products} settings={stats?.storeSettings} onSaleCompleted={refreshAll} />}
+        {activeTab === 'pos' && <PosPanel products={products} settings={stats?.storeSettings} adminUser={adminUser} onSaleCompleted={refreshAll} />}
         {activeTab === 'khata' && <KhataPanel accounts={khataAccounts} onRefresh={refreshAll} />}
         {activeTab === 'crm' && <CrmPanel customers={customers} onRefresh={refreshAll} />}
-        {activeTab === 'accounting' && <AccountingAndPricingPanel report={accountingReport} priceHistory={priceHistory} onRefresh={refreshAll} />}
+        {activeTab === 'accounting' && <AccountingAndPricingPanel report={accountingReport} priceHistory={priceHistory} adminUser={adminUser} onRefresh={refreshAll} />}
         {activeTab === 'ops' && <AdvancedOpsPanel settings={stats?.storeSettings} products={products} onRefresh={refreshAll} />}
-        {activeTab === 'store-settings' && <StoreSettingsPanel settings={stats?.storeSettings} onRefresh={refreshAll} />}
+        {activeTab === 'store-settings' && <StoreSettingsPanel settings={stats?.storeSettings} adminUser={adminUser} onRefresh={refreshAll} />}
         {activeTab === 'setup-wizard' && <SetupWizardPanel settings={stats?.storeSettings} onRefresh={refreshAll} />}
         {activeTab === 'assistant' && <AiBusinessAssistantPanel settings={stats?.storeSettings} onRefresh={refreshAll} />}
       </main>

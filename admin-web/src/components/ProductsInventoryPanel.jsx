@@ -19,7 +19,17 @@ export default function ProductsInventoryPanel({ products, inventoryAnalytics, o
   const [cropSquare, setCropSquare] = useState(true);
   const [catPreview, setCatPreview] = useState(null);
   const [searchFilter, setSearchFilter] = useState('');
+  const [movementData, setMovementData] = useState(null);
   const [msg, setMsg] = useState('');
+
+  const loadMovements = async () => {
+    try {
+      const { data } = await AdminAPI.get('/admin/inventory/movements');
+      setMovementData(data);
+    } catch (err) {
+      setMsg(err.response?.data?.message || 'Unable to load stock movements');
+    }
+  };
 
   const handleAutoCategorize = async () => {
     if (!name.trim()) return;
@@ -330,6 +340,49 @@ export default function ProductsInventoryPanel({ products, inventoryAnalytics, o
             </tbody>
           </table>
         </div>
+      </div>
+
+      {/* Batch Expiry & Stock Movement Ledger */}
+      <div className="bg-white rounded-2xl border border-slate-200 p-4 space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h3 className="font-black text-sm">Stock Movement Audit &amp; Batch Expiry Tracker</h3>
+            <p className="text-xs text-slate-500">Review purchases, POS/online deductions, returns, reconciliations, and FEFO expiring batches.</p>
+          </div>
+          <div className="flex gap-2">
+            <a href="/api/admin/accounting/export/inventory.csv" className="min-h-[38px] px-3 rounded-xl border text-xs font-bold flex items-center bg-slate-50">
+              Export Inventory CSV
+            </a>
+            <button type="button" onClick={loadMovements} className="min-h-[38px] px-4 rounded-xl bg-slate-900 text-white font-bold text-xs">
+              {movementData ? 'Refresh Ledger' : 'View Batches & Movements'}
+            </button>
+          </div>
+        </div>
+        {movementData && (
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4 text-xs">
+            <div className="space-y-1.5 max-h-60 overflow-y-auto">
+              <div className="font-black text-amber-800">Expiring Within 45 Days ({movementData.expiringBatches?.length || 0})</div>
+              {(movementData.expiringBatches || []).map((b) => (
+                <div key={b._id} className="p-2 rounded-lg bg-amber-50 border border-amber-200 flex justify-between">
+                  <span className="font-bold">{b.product?.name} (Batch {b.batchNumber})</span>
+                  <span>{b.remainingBaseQty} {b.product?.baseUnit} • Exp {b.expiryDate ? new Date(b.expiryDate).toLocaleDateString() : '-'}</span>
+                </div>
+              ))}
+              {!movementData.expiringBatches?.length && <div className="text-slate-500">No batches expiring within 45 days.</div>}
+            </div>
+            <div className="space-y-1.5 max-h-60 overflow-y-auto">
+              <div className="font-black text-slate-700">Recent Stock Movements ({movementData.movements?.length || 0})</div>
+              {(movementData.movements || []).slice(0, 20).map((m) => (
+                <div key={m._id} className="p-2 rounded-lg bg-slate-50 border flex justify-between">
+                  <span className="font-bold">{m.product?.name || 'Item'} ({m.movementType})</span>
+                  <span className={m.quantityBaseDelta < 0 ? 'text-red-700 font-bold' : 'text-emerald-700 font-bold'}>
+                    {m.quantityBaseDelta > 0 ? `+${m.quantityBaseDelta}` : m.quantityBaseDelta} {m.product?.baseUnit || ''}
+                  </span>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
       </div>
     </div>
   );

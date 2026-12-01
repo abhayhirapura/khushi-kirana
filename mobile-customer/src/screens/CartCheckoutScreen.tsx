@@ -170,6 +170,22 @@ export default function CartCheckoutScreen({ navigation }: any) {
             <Text style={styles.otpCode}>{placedOrder.pickupDetails.pickupOtp}</Text>
           </View>
         )}
+        {placedOrder.paymentMethod === 'upi_direct' && placedOrder.directUpiDetails?.upiUri && (
+          <View style={{ backgroundColor: '#fffbeb', padding: 12, borderRadius: 12, borderWidth: 1, borderColor: '#fcd34d', marginBottom: 12, gap: 6 }}>
+            <Text style={{ fontWeight: '900', color: '#92400e', fontSize: 12 }}>DIRECT MERCHANT UPI (PENDING VERIFICATION)</Text>
+            <Text style={{ fontSize: 12, color: '#334155' }}>
+              Payee: {placedOrder.directUpiDetails.merchantPayeeName} ({placedOrder.directUpiDetails.merchantUpiId})
+            </Text>
+            <TouchableOpacity
+              onPress={() => Linking.openURL(placedOrder.directUpiDetails.upiUri)}
+              style={[styles.primaryBtn, { marginTop: 4 }]}
+            >
+              <Text style={styles.primaryBtnText}>
+                Open UPI App to Pay ₹{((placedOrder.pricing?.totalPayablePaise || 0) / 100).toFixed(2)}
+              </Text>
+            </TouchableOpacity>
+          </View>
+        )}
         <View style={{ gap: 10 }}>
           <TouchableOpacity
             onPress={() => {
@@ -279,12 +295,22 @@ export default function CartCheckoutScreen({ navigation }: any) {
           <View style={styles.toggleRow}>
             <TouchableOpacity
               onPress={() => setPaymentMethod(fulfillmentType === 'pickup' ? 'pay_at_store' : 'cod')}
-              style={[styles.modeBtn, paymentMethod !== 'razorpay' && styles.modeBtnActive]}
+              style={[styles.modeBtn, (paymentMethod === 'pay_at_store' || paymentMethod === 'cod') && styles.modeBtnActive]}
             >
-              <Text style={[styles.modeText, paymentMethod !== 'razorpay' && { color: '#fff' }]}>
+              <Text style={[styles.modeText, (paymentMethod === 'pay_at_store' || paymentMethod === 'cod') && { color: '#fff' }]}>
                 {fulfillmentType === 'pickup' ? strings.payAtStore : strings.payOnDelivery}
               </Text>
             </TouchableOpacity>
+            {storeConfig?.paymentSettings?.directUpiEnabled && storeConfig?.paymentSettings?.merchantUpiId ? (
+              <TouchableOpacity
+                onPress={() => setPaymentMethod('upi_direct')}
+                style={[styles.modeBtn, paymentMethod === 'upi_direct' && styles.modeBtnActive]}
+              >
+                <Text style={[styles.modeText, paymentMethod === 'upi_direct' && { color: '#fff' }]}>
+                  Direct UPI ({storeConfig.paymentSettings.merchantUpiId})
+                </Text>
+              </TouchableOpacity>
+            ) : null}
             {user && (
               <TouchableOpacity
                 onPress={() => setPaymentMethod('razorpay')}

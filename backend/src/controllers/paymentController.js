@@ -7,6 +7,7 @@ import {
   processOrderRefund
 } from '../services/paymentService.js';
 import { PaymentTransaction, Refund } from '../models/Payment.js';
+import { restoreInventory } from '../services/inventoryService.js';
 import { recordAudit } from '../services/auditService.js';
 
 export const getPaymentConfig = async (_req, res) => {
@@ -76,22 +77,42 @@ export const razorpayWebhook = async (req, res) => {
 
 export const adminRefundOrder = async (req, res) => {
   try {
-    const { amountPaise, reason } = req.body;
+    const { amountPaise, reason, restockItems = false } = req.body;
     const result = await processOrderRefund({
       orderId: req.params.id,
       amountPaise,
       reason: reason || 'Refund processed by shopkeeper',
       actorId: req.user._id
     });
+
+    let restocked = false;
+    if (restockItems && result.order?.stockDeducted && result.order.orderItems?.length) {
+      await restoreInventory(result.order.orderItems, {
+        movementType: 'return_customer',
+        referenceType: 'Order',
+        referenceId: result.order._id,
+        performedBy: req.user._id,
+        note: reason || 'Refunded order restock'
+      });
+      result.order.stockDeducted = false;
+      result.order.statusHistory.push({
+        status: result.order.fulfillmentStatus,
+        note: 'Returned items restocked to inventory',
+        changedBy: req.user._id
+      });
+      await result.order.save();
+      restocked = true;
+    }
+
     await recordAudit({
       actor: req.user,
       action: 'order_refund_processed',
       entityType: 'Order',
       entityId: req.params.id,
-      after: { refundId: result.refund._id, amountPaise: result.refund.amountPaise },
+      after: { refundId: result.refund._id, amountPaise: result.refund.amountPaise, restocked },
       req
     });
-    res.json(result);
+    res.json({ ...result, restocked });
   } catch (error) {
     res.status(error.statusCode || 400).json({ message: error.message });
   }

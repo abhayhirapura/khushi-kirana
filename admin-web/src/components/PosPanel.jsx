@@ -5,11 +5,14 @@ import { formatStoreAddress } from '@khushi/shared';
 
 const OFFLINE_POS_KEY = 'kk_offline_pos_queue';
 
-export default function PosPanel({ products, settings, onSaleCompleted }) {
+export default function PosPanel({ products, settings, adminUser, onSaleCompleted }) {
   const [search, setSearch] = useState('');
   const [billItems, setBillItems] = useState([]);
   const [customerPhone, setCustomerPhone] = useState('');
   const [paymentMethod, setPaymentMethod] = useState('cash');
+  const [splitCash, setSplitCash] = useState('');
+  const [splitUpi, setSplitUpi] = useState('');
+  const [splitKhata, setSplitKhata] = useState('');
   const [discountRupees, setDiscountRupees] = useState(0);
   const [lastReceipt, setLastReceipt] = useState(null);
   const [offlineQueue, setOfflineQueue] = useState(() => {
@@ -51,15 +54,34 @@ export default function PosPanel({ products, settings, onSaleCompleted }) {
   const handleCheckoutPos = async () => {
     if (!billItems.length) return;
     setMsg('');
+    const splitPayments = paymentMethod === 'split'
+      ? [
+          { method: 'cash', amountPaise: Math.round((Number(splitCash) || 0) * 100) },
+          { method: 'upi', amountPaise: Math.round((Number(splitUpi) || 0) * 100) },
+          { method: 'khata', amountPaise: Math.round((Number(splitKhata) || 0) * 100) }
+        ].filter((s) => s.amountPaise > 0)
+      : [];
+
+    if (paymentMethod === 'split') {
+      const splitSum = splitPayments.reduce((s, p) => s + p.amountPaise, 0);
+      if (splitSum !== totalPaise) {
+        setMsg(`Split total ₹${(splitSum / 100).toFixed(2)} must equal ₹${(totalPaise / 100).toFixed(2)}.`);
+        return;
+      }
+    }
+
     const payload = {
       items: billItems.map((it) => ({
         productId: it.productId,
         variantId: it.variantId,
         customBaseQty: it.customBaseQty,
-        quantity: it.quantity
+        quantity: it.quantity,
+        overrideUnitPricePaise: it.overrideUnitPricePaise,
+        overrideReason: it.overrideReason
       })),
       customerPhone: customerPhone || undefined,
       paymentMethod,
+      splitPayments,
       discountPaise: Math.round((Number(discountRupees) || 0) * 100),
       idempotencyKey: `pos_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`
     };
@@ -167,6 +189,23 @@ export default function PosPanel({ products, settings, onSaleCompleted }) {
                 <div className="text-xs text-slate-500">{it.variantLabel} × {it.quantity}</div>
               </div>
               <div className="flex items-center gap-2">
+                {['owner', 'admin'].includes(adminUser?.role) && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const nextRupees = window.prompt(`Override rate for ${it.name} (₹):`, (it.unitPricePaise / 100).toFixed(2));
+                      if (nextRupees !== null && Number(nextRupees) >= 0) {
+                        const overridePaise = Math.round(Number(nextRupees) * 100);
+                        setBillItems((prev) => prev.map((row, rIdx) => (
+                          rIdx === idx ? { ...row, unitPricePaise: overridePaise, overrideUnitPricePaise: overridePaise, overrideReason: 'Owner POS override' } : row
+                        )));
+                      }
+                    }}
+                    className="text-[11px] font-bold text-amber-700 underline"
+                  >
+                    Rate
+                  </button>
+                )}
                 <span className="font-black">₹{((it.unitPricePaise * it.quantity) / 100).toFixed(0)}</span>
                 <button type="button" onClick={() => setBillItems(billItems.filter((_, i) => i !== idx))} className="text-red-500">
                   <Trash2 className="w-4 h-4" />
@@ -184,8 +223,8 @@ export default function PosPanel({ products, settings, onSaleCompleted }) {
           className="w-full min-h-[44px] px-3 rounded-xl border text-sm"
         />
 
-        <div className="grid grid-cols-3 gap-2">
-          {['cash', 'upi', 'khata'].map((pm) => (
+        <div className="grid grid-cols-4 gap-2">
+          {['cash', 'upi', 'khata', 'split'].map((pm) => (
             <button
               key={pm}
               type="button"
@@ -198,6 +237,20 @@ export default function PosPanel({ products, settings, onSaleCompleted }) {
             </button>
           ))}
         </div>
+
+        {paymentMethod === 'split' && (
+          <div className="p-3 rounded-xl bg-slate-50 border grid grid-cols-3 gap-2 text-xs">
+            <label className="font-bold">Cash ₹
+              <input type="number" min={0} value={splitCash} onChange={(e) => setSplitCash(e.target.value)} className="w-full mt-1 p-1.5 rounded border bg-white" />
+            </label>
+            <label className="font-bold">UPI ₹
+              <input type="number" min={0} value={splitUpi} onChange={(e) => setSplitUpi(e.target.value)} className="w-full mt-1 p-1.5 rounded border bg-white" />
+            </label>
+            <label className="font-bold">Khata ₹
+              <input type="number" min={0} value={splitKhata} onChange={(e) => setSplitKhata(e.target.value)} className="w-full mt-1 p-1.5 rounded border bg-white" />
+            </label>
+          </div>
+        )}
 
         <label className="block text-xs font-bold">
           Discount (₹)
@@ -227,11 +280,13 @@ export default function PosPanel({ products, settings, onSaleCompleted }) {
         {lastReceipt && (
           <div className="p-3 rounded-xl border border-dashed border-slate-400 font-mono text-xs space-y-1">
             <div className="font-bold text-center">{(settings?.storeName || 'KHUSHI KIRANA').toUpperCase()} RECEIPT</div>
+            <div className="text-center text-[10px] font-bold">
+              {settings?.gstin ? `TAX INVOICE • GSTIN: ${settings.gstin}` : 'RETAIL ESTIMATE / CASH MEMO (NON-GST)'}
+            </div>
             {formatStoreAddress(settings?.address) && (
               <div className="text-center text-[10px]">{formatStoreAddress(settings?.address)}</div>
             )}
             {settings?.phone && <div className="text-center text-[10px]">Ph: {settings.phone}</div>}
-            {settings?.gstin && <div className="text-center text-[10px]">GSTIN: {settings.gstin}</div>}
             <div>Bill: {lastReceipt.orderNumber}</div>
             <div>Total: ₹{((lastReceipt.pricing?.totalPayablePaise || 0) / 100).toFixed(2)} ({lastReceipt.paymentMethod})</div>
             {settings?.setupWizard?.receiptFooterNote && (

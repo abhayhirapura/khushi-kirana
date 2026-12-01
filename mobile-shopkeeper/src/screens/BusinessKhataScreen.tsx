@@ -18,6 +18,8 @@ export default function BusinessKhataScreen({ onLogout }: { onLogout: () => void
   const [stats, setStats] = useState<any>(null);
   const [readiness, setReadiness] = useState<any>(null);
   const [report, setReport] = useState<any>(null);
+  const [closing, setClosing] = useState<any>(null);
+  const [paySettings, setPaySettings] = useState<any>(null);
   const [khata, setKhata] = useState<any[]>([]);
   const [customers, setCustomers] = useState<any[]>([]);
   const [custQuery, setCustQuery] = useState('');
@@ -57,12 +59,14 @@ export default function BusinessKhataScreen({ onLogout }: { onLogout: () => void
     else setLoading(true);
     setErrorMsg(null);
     try {
-      const [statsRes, readyRes, khataRes, reportRes, custRes] = await Promise.all([
+      const [statsRes, readyRes, khataRes, reportRes, custRes, closeRes, payRes] = await Promise.all([
         ShopkeeperAPI.get('/admin/stats'),
         ShopkeeperAPI.get('/admin/business-readiness'),
         ShopkeeperAPI.get('/admin/khata/accounts'),
         ShopkeeperAPI.get('/admin/accounting/report').catch(() => ({ data: null })),
-        ShopkeeperAPI.get('/admin/customers').catch(() => ({ data: [] }))
+        ShopkeeperAPI.get('/admin/customers').catch(() => ({ data: [] })),
+        ShopkeeperAPI.get('/admin/accounting/daily-closing').catch(() => ({ data: null })),
+        ShopkeeperAPI.get('/admin/payment-settings').catch(() => ({ data: null }))
       ]);
       const data = statsRes.data;
       setStats(data);
@@ -70,6 +74,8 @@ export default function BusinessKhataScreen({ onLogout }: { onLogout: () => void
       setKhata(Array.isArray(khataRes.data) ? khataRes.data : []);
       setReport(reportRes.data);
       setCustomers(Array.isArray(custRes.data) ? custRes.data : custRes.data?.customers || []);
+      setClosing(closeRes.data);
+      setPaySettings(payRes.data?.paymentSettings || null);
       const s = data?.storeSettings;
       if (s) {
         setStoreForm({
@@ -238,6 +244,32 @@ export default function BusinessKhataScreen({ onLogout }: { onLogout: () => void
           <Text style={styles.sectionTitle}>Business Setup Readiness: {readiness.readinessScore}%</Text>
           <Text style={styles.sub}>
             Configured: {readiness.completedCount}/{readiness.totalCount} • Mode: {readiness.inventoryMode}
+          </Text>
+        </View>
+      ) : null}
+
+      {closing?.breakdown ? (
+        <View style={styles.card}>
+          <Text style={styles.sectionTitle}>आज का हिसाब मिलान (Daily Closing Summary)</Text>
+          <Text style={styles.sub}>
+            Cash Sales: ₹{((closing.breakdown.cashPaise || 0) / 100).toFixed(0)} • Verified UPI: ₹
+            {(((closing.breakdown.directUpiPaidPaise || 0) + (closing.breakdown.counterUpiPaise || 0)) / 100).toFixed(0)}
+          </Text>
+          <Text style={styles.sub}>
+            Pending Direct UPI: ₹{((closing.breakdown.directUpiPendingPaise || 0) / 100).toFixed(0)} • Expected Drawer Cash: ₹
+            {((closing.breakdown.expectedDrawerCashPaise || 0) / 100).toFixed(0)}
+          </Text>
+        </View>
+      ) : null}
+
+      {paySettings ? (
+        <View style={styles.card}>
+          <Text style={styles.sectionTitle}>Owner Payment Settings</Text>
+          <Text style={styles.sub}>
+            Direct Merchant UPI: {paySettings.directUpiEnabled ? `ON (${paySettings.merchantUpiId})` : 'Not Enabled'}
+          </Text>
+          <Text style={styles.sub}>
+            Razorpay Online: {paySettings.razorpayEnabled ? 'ON' : 'OFF'}
           </Text>
         </View>
       ) : null}

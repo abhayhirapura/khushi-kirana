@@ -23,6 +23,7 @@ const OrderTracking = () => {
   const [error, setError] = useState('');
   const [rescheduleSlot, setRescheduleSlot] = useState('');
   const [rescheduleDate, setRescheduleDate] = useState('');
+  const [utrInput, setUtrInput] = useState('');
   const [actionMsg, setActionMsg] = useState('');
 
   const fetchOrder = async () => {
@@ -220,6 +221,87 @@ const OrderTracking = () => {
             </div>
           </div>
         </div>
+
+        {/* Direct Merchant UPI Payment Instructions & UTR Reference */}
+        {order.paymentMethod === 'upi_direct' && (
+          <div className="p-4 rounded-2xl bg-amber-50/80 dark:bg-amber-950/20 border-2 border-amber-300 space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <div className="text-xs font-black text-amber-900 uppercase">Direct Merchant UPI Payment</div>
+                <div className="text-xs text-slate-700">
+                  Payee: <strong>{order.directUpiDetails?.merchantPayeeName || storeConfig?.storeName}</strong> • UPI ID:{' '}
+                  <strong className="font-mono">{order.directUpiDetails?.merchantUpiId}</strong>
+                </div>
+              </div>
+              <span className={`px-3 py-1 rounded-full text-xs font-black uppercase ${
+                order.paymentStatus === 'paid'
+                  ? 'bg-emerald-600 text-white'
+                  : 'bg-amber-200 text-amber-950'
+              }`}>
+                {order.paymentStatus === 'paid'
+                  ? `Verified (UTR: ${order.directUpiDetails?.verifiedUtr})`
+                  : order.directUpiDetails?.verificationStatus === 'submitted'
+                    ? 'Pending Shopkeeper Verification'
+                    : order.directUpiDetails?.verificationStatus === 'rejected'
+                      ? 'Not Found in Bank App — Retry'
+                      : 'Awaiting Payment'}
+              </span>
+            </div>
+
+            {order.directUpiDetails?.rejectionReason && order.paymentStatus !== 'paid' && (
+              <div className="p-2.5 rounded-xl bg-red-50 border border-red-200 text-xs font-bold text-red-700">
+                Shopkeeper Note: {order.directUpiDetails.rejectionReason}
+              </div>
+            )}
+
+            {order.paymentStatus !== 'paid' && (
+              <div className="flex flex-wrap items-center gap-3">
+                {order.directUpiDetails?.upiUri && (
+                  <a
+                    href={order.directUpiDetails.upiUri}
+                    className="min-h-[42px] px-4 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-black text-xs inline-flex items-center gap-1.5"
+                  >
+                    <QrCode className="w-4 h-4" /> Pay ₹{((order.pricing?.totalPayablePaise || 0) / 100).toFixed(2)} via UPI App
+                  </a>
+                )}
+                {storeConfig?.paymentSettings?.merchantQrImageUrl && (
+                  <img src={storeConfig.paymentSettings.merchantQrImageUrl} alt="Shop UPI QR" className="w-20 h-20 rounded-xl border bg-white object-contain" />
+                )}
+                <form
+                  onSubmit={async (e) => {
+                    e.preventDefault();
+                    setActionMsg('');
+                    try {
+                      const { data } = await API.post(`/orders/${order._id}/upi-reference`, { utrRef: utrInput });
+                      setOrder(data.order);
+                      setUtrInput('');
+                      setActionMsg(data.message);
+                    } catch (err) {
+                      alert(err.response?.data?.message || 'Unable to submit UTR reference');
+                    }
+                  }}
+                  className="flex flex-wrap gap-2 flex-1 min-w-[240px]"
+                >
+                  <input
+                    type="text"
+                    required
+                    minLength={6}
+                    placeholder={order.directUpiDetails?.submittedRef ? `Submitted: ${order.directUpiDetails.submittedRef} (Update?)` : 'Enter 12-digit UPI Ref / UTR'}
+                    value={utrInput}
+                    onChange={(e) => setUtrInput(e.target.value)}
+                    className="flex-1 min-h-[42px] px-3 rounded-xl border bg-white text-sm font-mono uppercase"
+                  />
+                  <button type="submit" className="min-h-[42px] px-4 rounded-xl bg-slate-900 text-white font-bold text-xs">
+                    Submit UTR Ref
+                  </button>
+                </form>
+              </div>
+            )}
+            <p className="text-[11px] text-slate-600">
+              Note: Submitting a UTR reference notifies Khushi Kirana. Payment is marked Paid only after the shopkeeper verifies receipt in their bank/UPI app.
+            </p>
+          </div>
+        )}
 
         {/* Ready for Pickup / Pickup OTP & QR */}
         {order.fulfillmentType === 'pickup' && order.fulfillmentStatus !== 'cancelled' && (
