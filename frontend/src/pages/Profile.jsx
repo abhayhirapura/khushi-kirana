@@ -9,7 +9,7 @@ import AddressForm, { EMPTY_ADDRESS_DRAFT } from '../components/AddressForm.jsx'
 import { History, MapPin, Heart, BookOpen, RefreshCw, Plus, Trash2, Edit2, Star, Phone, LocateFixed } from 'lucide-react';
 
 const Profile = () => {
-  const { user, refreshProfile } = useAuth();
+  const { user, refreshProfile, sendEmailVerification, verifyEmailCode } = useAuth();
   const { wishlist, addToCart } = useCart();
   const { strings } = useStore();
   const location = useLocation();
@@ -19,6 +19,8 @@ const Profile = () => {
   const [tab, setTab] = useState(initialTab);
   const [orders, setOrders] = useState([]);
   const [khata, setKhata] = useState(null);
+  const [verifyCode, setVerifyCode] = useState('');
+  const [verifyMsg, setVerifyMsg] = useState('');
 
   const [editingAddressId, setEditingAddressId] = useState(null);
   const [addressDraft, setAddressDraft] = useState(() => ({
@@ -119,7 +121,59 @@ const Profile = () => {
         <div>
           <span className="text-xs font-black text-emerald-700">{user.customerCode}</span>
           <h1 className="text-2xl font-black">{user.name}</h1>
-          <p className="text-sm text-slate-500">{user.phone || user.email}</p>
+          <p className="text-sm text-slate-500">{[user.phone, user.email].filter(Boolean).join(' • ')}</p>
+          <div className="flex flex-wrap gap-2 mt-2">
+            <span className={`text-[11px] font-black px-2.5 py-0.5 rounded-full ${user.isEmailVerified ? 'bg-emerald-100 text-emerald-800' : 'bg-amber-100 text-amber-800'}`}>
+              {user.isEmailVerified ? (strings.emailVerifiedBadge || 'Email Verified') : 'Email Unverified'}
+            </span>
+            <span className={`text-[11px] font-black px-2.5 py-0.5 rounded-full ${user.isPhoneVerified ? 'bg-emerald-100 text-emerald-800' : 'bg-slate-100 text-slate-600'}`}>
+              {user.isPhoneVerified ? (strings.phoneVerifiedBadge || 'Mobile Verified') : 'Mobile Unverified'}
+            </span>
+          </div>
+          {!user.isEmailVerified && user.email && (
+            <div className="mt-3 p-3 rounded-xl bg-amber-50 border border-amber-200 space-y-2">
+              <div className="text-xs font-bold text-amber-900">Verify your email to unlock instant checkout:</div>
+              {verifyMsg && <div className="text-xs font-bold text-emerald-800">{verifyMsg}</div>}
+              <div className="flex flex-wrap gap-2">
+                <input
+                  type="text"
+                  value={verifyCode}
+                  onChange={(e) => setVerifyCode(e.target.value)}
+                  placeholder="6-digit code"
+                  className="min-h-[38px] px-3 rounded-lg border text-xs font-bold w-36"
+                />
+                <button
+                  type="button"
+                  onClick={async () => {
+                    try {
+                      await verifyEmailCode(user.email, verifyCode);
+                      setVerifyCode('');
+                      setVerifyMsg('Email verified successfully!');
+                    } catch (err) {
+                      setVerifyMsg(err.response?.data?.message || 'Verification failed');
+                    }
+                  }}
+                  className="min-h-[38px] px-3 rounded-lg bg-emerald-600 text-white text-xs font-black"
+                >
+                  Verify
+                </button>
+                <button
+                  type="button"
+                  onClick={async () => {
+                    try {
+                      const r = await sendEmailVerification(user.email);
+                      setVerifyMsg(r.devEmailCode ? `${r.message} (Dev: ${r.devEmailCode})` : r.message);
+                    } catch (err) {
+                      setVerifyMsg(err.response?.data?.message || 'Could not send email');
+                    }
+                  }}
+                  className="min-h-[38px] px-3 rounded-lg border border-amber-300 text-xs font-bold text-amber-900"
+                >
+                  Send Code
+                </button>
+              </div>
+            </div>
+          )}
         </div>
         <div className="flex gap-4 text-center">
           <div className="px-4 py-2 rounded-2xl bg-emerald-50">

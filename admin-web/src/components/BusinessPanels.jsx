@@ -65,6 +65,16 @@ export function CrmPanel({ customers, onRefresh }) {
     onRefresh();
   };
 
+  const handleToggleBlock = async (c) => {
+    const nextBlocked = !c.isBlocked;
+    const reason = nextBlocked
+      ? (window.prompt(`Reason to block ${c.name}:`, 'Fake orders / abuse') ?? null)
+      : 'Unblocked by shopkeeper';
+    if (reason === null) return;
+    await AdminAPI.post(`/admin/customers/${c._id}/block`, { blocked: nextBlocked, reason });
+    onRefresh();
+  };
+
   return (
     <div className="space-y-4">
       <h2 className="text-lg font-black flex items-center gap-2"><Users className="w-5 h-5 text-emerald-600" /> Customer CRM</h2>
@@ -73,6 +83,7 @@ export function CrmPanel({ customers, onRefresh }) {
           <thead className="bg-slate-50 text-xs uppercase text-slate-500">
             <tr>
               <th className="p-3">Customer</th>
+              <th className="p-3">Verification</th>
               <th className="p-3">Orders</th>
               <th className="p-3">Total Spend</th>
               <th className="p-3">Khata Status</th>
@@ -81,14 +92,24 @@ export function CrmPanel({ customers, onRefresh }) {
           </thead>
           <tbody>
             {customers.map((c) => (
-              <tr key={c._id} className="border-t">
-                <td className="p-3"><div className="font-bold">{c.name}</div><div className="text-xs text-slate-500">{c.phone} • {c.customerCode}</div></td>
+              <tr key={c._id} className={`border-t ${c.isBlocked ? 'bg-red-50/50' : ''}`}>
+                <td className="p-3"><div className="font-bold">{c.name} {c.isBlocked && <span className="text-[10px] px-1.5 py-0.5 rounded bg-red-600 text-white">BLOCKED</span>}</div><div className="text-xs text-slate-500">{c.phone || c.email} • {c.customerCode}</div></td>
+                <td className="p-3 text-xs font-bold">
+                  {c.isEmailVerified ? 'Email ✓ ' : 'Email ✗ '}• {c.isPhoneVerified ? 'Mobile ✓' : 'Mobile ✗'}
+                </td>
                 <td className="p-3">{c.totalOrders}</td>
                 <td className="p-3 font-bold">₹{((c.totalSpendPaise || 0) / 100).toFixed(0)}</td>
                 <td className="p-3">{c.khataApproved ? `Approved (₹${((c.khataCreditLimitPaise || 0) / 100).toFixed(0)})` : 'Not Approved'}</td>
-                <td className="p-3">
+                <td className="p-3 flex flex-wrap gap-2">
                   <button type="button" onClick={() => handleApproveKhata(c)} className="px-3 py-1.5 rounded-lg bg-emerald-50 text-emerald-800 font-bold text-xs border border-emerald-200">
                     Manage Khata
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleToggleBlock(c)}
+                    className={`px-3 py-1.5 rounded-lg font-bold text-xs border ${c.isBlocked ? 'bg-slate-100 text-slate-800 border-slate-300' : 'bg-red-50 text-red-700 border-red-200'}`}
+                  >
+                    {c.isBlocked ? 'Unblock' : 'Block'}
                   </button>
                 </td>
               </tr>

@@ -60,6 +60,23 @@ export default function OrdersPanel({ orders, onRefresh }) {
     }
   };
 
+  const handleOrderApproval = async (orderId, approve) => {
+    setMsg('');
+    try {
+      if (approve) {
+        await AdminAPI.post(`/admin/orders/${orderId}/approve`, { note: 'Approved by shopkeeper review' });
+        setMsg('Order approved for packing.');
+      } else {
+        const reason = window.prompt('Reason for rejecting order (reserved stock will be restored):', 'Unverified / suspicious order') || 'Rejected by shopkeeper';
+        await AdminAPI.post(`/admin/orders/${orderId}/reject`, { reason });
+        setMsg('Order rejected and reserved stock restored.');
+      }
+      onRefresh();
+    } catch (err) {
+      setMsg(err.response?.data?.message || 'Approval update failed');
+    }
+  };
+
   const handleVerifyPickup = async (orderId) => {
     setMsg('');
     try {
@@ -170,6 +187,30 @@ export default function OrdersPanel({ orders, onRefresh }) {
                 </div>
               </div>
             </div>
+
+            {o.requiresShopkeeperApproval && o.approvalStatus === 'pending_approval' && o.fulfillmentStatus !== 'cancelled' && (
+              <div className="p-3 rounded-xl bg-amber-50 border-2 border-amber-300 flex flex-wrap items-center justify-between gap-3">
+                <div className="text-xs font-bold text-amber-900">
+                  <strong>Pending Shopkeeper Approval:</strong> {o.approvalReason || 'First-time / unverified mobile customer'}
+                </div>
+                <div className="flex gap-2">
+                  <button
+                    type="button"
+                    onClick={() => handleOrderApproval(o._id, true)}
+                    className="min-h-[38px] px-3.5 rounded-lg bg-emerald-600 text-white text-xs font-black"
+                  >
+                    Approve Order
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleOrderApproval(o._id, false)}
+                    className="min-h-[38px] px-3.5 rounded-lg bg-red-600 text-white text-xs font-black"
+                  >
+                    Reject &amp; Restore Stock
+                  </button>
+                </div>
+              </div>
+            )}
 
             {/* Packing Checklist */}
             <div className="space-y-1.5">

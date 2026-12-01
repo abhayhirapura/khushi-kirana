@@ -56,12 +56,48 @@ export const AuthProvider = ({ children }) => {
     return persistUser(data);
   };
 
-  const register = async ({ name, email, phone, password, referralCode }) => {
-    const { data } = await API.post('/auth/register', { name, email, phone, password, referralCode });
+  const register = async ({ name, email, phone, password, referralCode, captchaToken }) => {
+    const { data } = await API.post('/auth/register', {
+      name,
+      email,
+      phone,
+      password,
+      referralCode,
+      captchaToken,
+      source: 'web'
+    });
     return persistUser(data);
   };
 
-  const logout = () => {
+  const loginWithGoogle = async (idToken, preferredLanguage = 'hi') => {
+    const { data } = await API.post('/auth/google', { idToken, preferredLanguage });
+    return persistUser(data);
+  };
+
+  const sendEmailVerification = async (email, captchaToken = '') => {
+    const { data } = await API.post('/auth/email/send-verification', { email, captchaToken, source: 'web' });
+    return data;
+  };
+
+  const verifyEmailCode = async (email, code) => {
+    const { data } = await API.post('/auth/email/verify', { email, code });
+    return persistUser(data);
+  };
+
+  const forgotPassword = async (email, captchaToken = '') => {
+    const { data } = await API.post('/auth/password/forgot', { email, captchaToken, source: 'web' });
+    return data;
+  };
+
+  const resetPassword = async ({ email, code, newPassword }) => {
+    const { data } = await API.post('/auth/password/reset', { email, code, newPassword });
+    return data;
+  };
+
+  const logout = async () => {
+    try {
+      if (user?.token) await API.post('/auth/logout');
+    } catch {}
     localStorage.removeItem('userInfo');
     setUser(null);
   };
@@ -86,6 +122,11 @@ export const AuthProvider = ({ children }) => {
         verifyOtp,
         login,
         register,
+        loginWithGoogle,
+        sendEmailVerification,
+        verifyEmailCode,
+        forgotPassword,
+        resetPassword,
         logout,
         refreshProfile,
         updateProfile,

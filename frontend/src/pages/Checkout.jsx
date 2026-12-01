@@ -1,10 +1,11 @@
 import React, { useEffect, useState } from 'react';
-import { useLocation, useNavigate } from 'react-router-dom';
+import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { useCart } from '../context/CartContext.jsx';
 import { useAuth } from '../context/AuthContext.jsx';
 import { useStore } from '../context/StoreContext.jsx';
 import API from '../services/api.js';
 import AddressForm, { EMPTY_ADDRESS_DRAFT } from '../components/AddressForm.jsx';
+import TurnstileWidget from '../components/TurnstileWidget.jsx';
 import {
   BUSINESS_CONTACT,
   buildTelUrl,
@@ -64,6 +65,9 @@ const Checkout = () => {
   const [redeemPoints, setRedeemPoints] = useState(0);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
+  const [captchaToken, setCaptchaToken] = useState('');
+  const turnstileSiteKey = storeConfig?.securityCapabilities?.turnstileSiteKey || import.meta.env.VITE_TURNSTILE_SITE_KEY || '';
+  const contactVerified = Boolean(user && (user.isEmailVerified || user.isPhoneVerified || user.contactVerified));
 
   // Test-mode payment modal state
   const [testPayModal, setTestPayModal] = useState(null);
@@ -105,8 +109,14 @@ const Checkout = () => {
     setLoading(true);
 
     try {
-      if (!user && (!guestName.trim() || guestPhone.replace(/\D/g, '').length < 10)) {
-        setError('Please enter your Name and 10-digit Mobile Number to place the order.');
+      if (!user) {
+        setError('Please sign in and verify your email or mobile number before placing an order.');
+        setLoading(false);
+        navigate('/login?redirect=/checkout');
+        return;
+      }
+      if (!contactVerified) {
+        setError(strings.unverifiedOrderNotice || 'Please verify your email or mobile number in Profile before placing an order.');
         setLoading(false);
         return;
       }
@@ -192,8 +202,8 @@ const Checkout = () => {
         paymentMethod,
         couponCode: couponCode.trim() || undefined,
         redeemLoyaltyPoints: Number(redeemPoints) || 0,
-        guestContact: !user ? { name: guestName, phone: guestPhone, verified: true } : undefined,
         source: 'web',
+        captchaToken,
         idempotencyKey: `web_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`
       };
 
@@ -311,30 +321,30 @@ const Checkout = () => {
 
       <form onSubmit={handlePlaceOrder} className="grid grid-cols-1 lg:grid-cols-3 gap-6">
         <div className="lg:col-span-2 space-y-6">
-          {/* Guest contact if not logged in */}
-          {!user && (
-            <div className="bg-white dark:bg-slate-900 p-5 rounded-2xl border-2 border-emerald-100 space-y-3">
-              <h2 className="font-black text-lg">{strings.guestCheckoutTitle}</h2>
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <input
-                  type="text"
-                  required
-                  placeholder="Your Name"
-                  value={guestName}
-                  onChange={(e) => setGuestName(e.target.value)}
-                  className="min-h-[48px] px-4 rounded-xl border-2 border-emerald-200"
-                />
-                <input
-                  type="tel"
-                  required
-                  placeholder="10-digit Mobile Number"
-                  value={guestPhone}
-                  onChange={(e) => setGuestPhone(e.target.value)}
-                  className="min-h-[48px] px-4 rounded-xl border-2 border-emerald-200"
-                />
-              </div>
+          {/* Mandatory Account & Contact Verification Gate */}
+          {!user ? (
+            <div className="bg-amber-50 dark:bg-slate-900 p-5 rounded-2xl border-2 border-amber-300 space-y-3">
+              <h2 className="font-black text-lg text-amber-900">Sign In Required to Place Order</h2>
+              <p className="text-xs font-bold text-amber-800">
+                To prevent fake orders and protect store inventory, please sign in with Google, verified Email, or Mobile OTP.
+              </p>
+              <Link to="/login?redirect=/checkout" className="inline-flex min-h-[44px] items-center px-5 rounded-xl bg-emerald-600 text-white font-black text-sm">
+                Sign In / Create Verified Account
+              </Link>
             </div>
-          )}
+          ) : !contactVerified ? (
+            <div className="bg-amber-50 dark:bg-slate-900 p-5 rounded-2xl border-2 border-amber-300 space-y-3">
+              <h2 className="font-black text-lg text-amber-900">Contact Verification Required</h2>
+              <p className="text-xs font-bold text-amber-800">{strings.unverifiedOrderNotice}</p>
+              <Link to="/profile" className="inline-flex min-h-[44px] items-center px-5 rounded-xl bg-emerald-600 text-white font-black text-sm">
+                Verify Email in Profile
+              </Link>
+            </div>
+          ) : !user.isPhoneVerified ? (
+            <div className="bg-emerald-50 dark:bg-slate-900 p-4 rounded-2xl border border-emerald-200 text-xs font-bold text-emerald-900">
+              {strings.pendingApprovalNotice || 'Note: Orders without a verified mobile number may require quick shopkeeper review before packing.'}
+            </div>
+          ) : null}
 
           {/* Step 1: Fulfillment Mode (Pickup First!) */}
           <div className="bg-white dark:bg-slate-900 p-5 rounded-2xl border-2 border-emerald-100 dark:border-slate-800 space-y-4">
@@ -629,10 +639,12 @@ const Checkout = () => {
             <span>₹{(subtotalPaise / 100).toFixed(2)}</span>
           </div>
 
+          <TurnstileWidget siteKey={turnstileSiteKey} onVerify={setCaptchaToken} />
+
           <button
             type="submit"
-            disabled={loading}
-            className="w-full min-h-[54px] rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-black text-base shadow-lg"
+            disabled={loading || !user || !contactVerified}
+            className="w-full min-h-[54px] rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white font-black text-base shadow-lg"
           >
             {loading ? 'Processing...' : strings.orderNow}
           </button>

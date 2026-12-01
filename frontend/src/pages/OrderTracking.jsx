@@ -175,6 +175,24 @@ const OrderTracking = () => {
         </div>
       )}
 
+      {order.requiresShopkeeperApproval && order.approvalStatus === 'pending_approval' && order.fulfillmentStatus !== 'cancelled' && (
+        <div className="p-4 rounded-2xl bg-amber-50 border-2 border-amber-300 text-amber-950 space-y-1">
+          <div className="font-black text-sm">Shopkeeper Approval Pending / दुकानदार की मंज़ूरी बाकी है</div>
+          <p className="text-xs font-medium text-amber-900">
+            {order.approvalReason || 'Order verification is pending with Khushi Kirana before packing begins.'}
+          </p>
+        </div>
+      )}
+
+      {order.approvalStatus === 'rejected' && (
+        <div className="p-4 rounded-2xl bg-rose-50 border-2 border-rose-300 text-rose-950 space-y-1">
+          <div className="font-black text-sm">Order Rejected by Shopkeeper / ऑर्डर रद्द किया गया</div>
+          <p className="text-xs font-medium text-rose-900">
+            {order.approvalReason || 'Order could not be confirmed and stock has been released.'}
+          </p>
+        </div>
+      )}
+
       {/* Pending Partial Fulfilment Customer Decision */}
       {order.partialFulfilmentProposal?.status === 'pending_customer_approval' && (
         <div className="p-5 rounded-3xl bg-amber-50 border-2 border-amber-400 space-y-3">
