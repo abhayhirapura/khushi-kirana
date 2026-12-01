@@ -1,16 +1,38 @@
 services:
   - type: web
-    name: khusi-kirana
+    name: khushi-kirana-api
     env: node
-    plan: free
-    buildCommand: npm run build
-    startCommand: npm start
+    plan: starter
+    region: singapore
+    buildCommand: npm install --prefix packages/shared && npm install --prefix backend
+    startCommand: node backend/src/server.js
+    healthCheckPath: /api/health
+    disk:
+      name: khushi-uploads
+      mountPath: /var/data/uploads
+      sizeGB: 1
     envVars:
       - key: NODE_ENV
         value: production
       - key: PORT
-        value: 10000
+        value: 5001
+      - key: UPLOAD_DIR
+        value: /var/data/uploads
       - key: MONGODB_URI
-        sync: false # Set your MongoDB Atlas URI in Render dashboard
+        sync: false
       - key: JWT_SECRET
         generateValue: true
+      - key: ADMIN_BOOTSTRAP_SECRET
+        generateValue: true
+      - key: CUSTOMER_APP_ORIGINS
+        value: https://khushikirana.in,https://www.khushikirana.in
+      - key: ADMIN_APP_ORIGINS
+        value: https://portal.khushikirana.in
+      - key: PAYMENT_MODE
+        value: test
+      - key: AI_PROVIDER
+        value: deterministic
+      - key: OTP_PROVIDER
+        value: msg91
+      - key: CLOUDINARY_URL
+        sync: false

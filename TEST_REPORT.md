@@ -1,14 +1,18 @@
-# Khushi Kirana — Phase 5 Verification & Automated Test Report
+# Khushi Kirana — Phase 6 Final Verification & Automated Test Report
 
 **Verification Date:** 2026-12-01  
 **Git Branch:** `dev/production-upgrade` (`main` untouched)
 
 ---
 
-## 1. Backend Unit, E2E Acceptance, Stress & Phase 5 Business Simulation (`Vitest` + `Supertest` + MongoDB 7.0)
+## 1. Backend Unit, E2E Acceptance, Stress, Business Simulation & Security Suite (`Vitest` + `Supertest` + MongoDB 7.0)
 - **Command:** `npm test --prefix backend`
-- **Result:** **4 Test Files Passed, 29/29 Tests Passed** (`10.39s`)
-  1. `tests/phase5_simulation_qa.test.js` (`3/3` passed, `2461ms`, isolated `khushi_phase5_sim` DB):
+- **Result:** **5 Test Files Passed, 32/32 Tests Passed (`15.33s`)**
+  1. `tests/phase6_production_qa.test.js` (`3/3` passed, `1921ms`, isolated `khushi_phase6_qa` DB):
+     - Cross-customer address privacy (`PUT`/`DELETE`/`PATCH` on another customer's address returns `404`).
+     - Cloudinary `CLOUDINARY_URL` parsing + WebP image compression & local/persistent fallback persistence.
+     - `seeder.js --with-demo-accounts` refusal in `NODE_ENV=production`, strict CORS origin blocking/allowing in `production`, and HTTP 500 internal error + stack masking in `NODE_ENV=production`.
+  2. `tests/phase5_simulation_qa.test.js` (`3/3` passed, `2426ms`, isolated `khushi_phase5_sim` DB):
      - Setup Wizard partial save/resume, `/api/admin/business-readiness` score calculation, demo catalog vs verified real inventory transition (`verified_live` hides unverified seed items).
      - Complete Kirana Business Day Simulation: weighted average cost (`(50*100 + 50*120)/100 = ₹110` -> `+20% = ₹132`), wholesale tier pricing (`5 kg Wheat @ ₹35`), Razorpay test payment verify + partial refund (`₹25`), COD delivery + cancellation stock restore, approved Digital Khata purchase + repayment, walk-in POS sale, damaged stock adjustment (`1 kg`), Electricity expense (`₹150`), deterministic P&L reconciliation (`grossRevenuePaise: 57100`, `refundsPaise: 2500`, `netRevenuePaise: 54600`, `totalExpensesPaise: 15000`, `customerKhataReceivablePaise: 8200`), and full Backup Export -> Collection Wipe -> Backup Restore verification (`restoreBackupSnapshot`).
      - Pixel-rendered printed PNG vs noisy/blurred kachha bill PNG OCR checks (`tesseract_ocr_deterministic`) + `validateProductionConfig` fail-safe + SMS adapter production guard.

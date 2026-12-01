@@ -6,9 +6,40 @@ import sharp from 'sharp';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
-const UPLOAD_ROOT = path.resolve(__dirname, '../../public/uploads/products');
+const UPLOAD_ROOT = path.resolve(process.env.UPLOAD_DIR ? path.join(process.env.UPLOAD_DIR, 'products') : path.join(__dirname, '../../public/uploads/products'));
 
 const ALLOWED_IMAGE_FORMATS = new Set(['jpeg', 'jpg', 'png', 'webp', 'tiff', 'avif', 'gif']);
+
+export function parseCloudinaryUrl(url = process.env.CLOUDINARY_URL || '') {
+  const m = String(url).trim().match(/^cloudinary:\/\/([^:]+):([^@]+)@([a-zA-Z0-9_-]+)$/);
+  if (!m) return null;
+  return { apiKey: m[1], apiSecret: m[2], cloudName: m[3] };
+}
+
+async function uploadWebpToCloudinary(buffer, publicId, creds) {
+  const timestamp = Math.floor(Date.now() / 1000);
+  const folder = 'khushi-kirana/products';
+  const signString = `folder=${folder}&public_id=${publicId}&timestamp=${timestamp}${creds.apiSecret}`;
+  const signature = crypto.createHash('sha1').update(signString).digest('hex');
+
+  const form = new FormData();
+  form.append('file', new Blob([buffer], { type: 'image/webp' }), `${publicId}.webp`);
+  form.append('api_key', creds.apiKey);
+  form.append('timestamp', String(timestamp));
+  form.append('folder', folder);
+  form.append('public_id', publicId);
+  form.append('signature', signature);
+
+  const resp = await fetch(`https://api.cloudinary.com/v1_1/${creds.cloudName}/image/upload`, {
+    method: 'POST',
+    body: form
+  });
+  if (!resp.ok) {
+    throw new Error(`Cloudinary upload failed (${resp.status})`);
+  }
+  const data = await resp.json();
+  return data.secure_url;
+}
 
 /**
  * Validates raw file magic bytes using Sharp metadata, strips EXIF telemetry,
@@ -37,7 +68,6 @@ export async function processAndStoreProductImage(buffer, { maxDim = 800, thumbD
     throw err;
   }
 
-  await fs.mkdir(UPLOAD_ROOT, { recursive: true });
   const id = crypto.randomUUID();
   const mainName = `${id}.webp`;
   const thumbName = `${id}-thumb.webp`;
@@ -58,10 +88,33 @@ export async function processAndStoreProductImage(buffer, { maxDim = 800, thumbD
     .webp({ quality: 72, effort: 4 })
     .toBuffer();
 
-  await Promise.all([
-    fs.writeFile(path.join(UPLOAD_ROOT, mainName), mainBuffer),
-    fs.writeFile(path.join(UPLOAD_ROOT, thumbName), thumbBuffer)
-  ]);
+  const creds = parseCloudinaryUrl();
+  let url = `/uploads/products/${mainName}`;
+  let thumbUrl = `/uploads/products/${thumbName}`;
+  let storageProvider = process.env.UPLOAD_DIR ? 'persistent_disk' : 'local';
+
+  if (creds) {
+    try {
+      [url, thumbUrl] = await Promise.all([
+        uploadWebpToCloudinary(mainBuffer, id, creds),
+        uploadWebpToCloudinary(thumbBuffer, `${id}-thumb`, creds)
+      ]);
+      storageProvider = 'cloudinary';
+    } catch (err) {
+      console.warn('[CLOUDINARY_FALLBACK_DISK]', err.message);
+      await fs.mkdir(UPLOAD_ROOT, { recursive: true });
+      await Promise.all([
+        fs.writeFile(path.join(UPLOAD_ROOT, mainName), mainBuffer),
+        fs.writeFile(path.join(UPLOAD_ROOT, thumbName), thumbBuffer)
+      ]);
+    }
+  } else {
+    await fs.mkdir(UPLOAD_ROOT, { recursive: true });
+    await Promise.all([
+      fs.writeFile(path.join(UPLOAD_ROOT, mainName), mainBuffer),
+      fs.writeFile(path.join(UPLOAD_ROOT, thumbName), thumbBuffer)
+    ]);
+  }
 
   const outMeta = await sharp(mainBuffer).metadata();
   const savingsPercent = buffer.length > 0
@@ -69,15 +122,15 @@ export async function processAndStoreProductImage(buffer, { maxDim = 800, thumbD
     : 0;
 
   return {
-    url: `/uploads/products/${mainName}`,
-    thumbUrl: `/uploads/products/${thumbName}`,
+    url,
+    thumbUrl,
     format: 'webp',
     width: outMeta.width || maxDim,
     height: outMeta.height || maxDim,
     originalSizeBytes: buffer.length,
     sizeBytes: mainBuffer.length,
     savingsPercent,
-    storageProvider: process.env.STORAGE_PROVIDER || 'local'
+    storageProvider
   };
 }
 

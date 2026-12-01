@@ -99,6 +99,9 @@ android {
         targetSdkVersion rootProject.ext.targetSdkVersion
         versionCode 1
         versionName "2.0.0"
+        manifestPlaceholders = [
+            networkSecurityConfig: project.hasProperty('prodRelease') ? '@xml/khushi_network_security_strict' : '@xml/khushi_network_security'
+        ]
     }
     signingConfigs {
         debug {

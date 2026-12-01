@@ -350,6 +350,9 @@ export const setDefaultAddress = async (req, res) => {
 export const deleteAddress = async (req, res) => {
   const user = await User.findById(req.user._id);
   if (!user) return res.status(404).json({ message: 'User not found' });
+  if (!user.addresses.id(req.params.id)) {
+    return res.status(404).json({ message: 'Address not found' });
+  }
 
   user.addresses = user.addresses.filter((a) => a._id.toString() !== req.params.id);
   if (user.addresses.length > 0 && !user.addresses.some((a) => a.isDefault)) {

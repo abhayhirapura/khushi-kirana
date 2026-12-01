@@ -25,7 +25,9 @@
       },
       "permissions": [
         "android.permission.RECORD_AUDIO",
-        "android.permission.POST_NOTIFICATIONS"
+        "android.permission.POST_NOTIFICATIONS",
+        "android.permission.ACCESS_FINE_LOCATION",
+        "android.permission.ACCESS_COARSE_LOCATION"
       ]
     },
     "plugins": [
@@ -33,7 +35,7 @@
       "expo-notifications"
     ],
     "extra": {
-      "apiBaseUrl": "https://api.khushikirana.com/api/v1"
+      "apiBaseUrl": "https://api.khushikirana.in/api/v1"
     }
   }
 }

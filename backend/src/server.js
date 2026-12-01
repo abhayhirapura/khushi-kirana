@@ -7,7 +7,7 @@ import path from 'path';
 import { fileURLToPath } from 'url';
 import { Server as SocketIOServer } from 'socket.io';
 import connectDB from './config/db.js';
-import { config } from './config/env.js';
+import { config, validateProductionConfig } from './config/env.js';
 import { openApiSpec } from './config/openapi.js';
 import { securityHeaders, noSqlSanitizer, apiRateLimiter } from './middleware/securityMiddleware.js';
 import { setSocketIO, registerSseClient } from './services/notificationService.js';
@@ -90,8 +90,9 @@ export function createApp() {
   // Serve self-hosted static assets & compressed WebP product uploads with long cache TTL
   const __filename = fileURLToPath(import.meta.url);
   const __dirname = path.dirname(__filename);
+  const uploadsRoot = path.resolve(process.env.UPLOAD_DIR || path.join(__dirname, '../public/uploads'));
   app.use('/images', express.static(path.join(__dirname, '../public/images'), { maxAge: '7d' }));
-  app.use('/uploads', express.static(path.join(__dirname, '../public/uploads'), { maxAge: '7d' }));
+  app.use('/uploads', express.static(uploadsRoot, { maxAge: '7d' }));
   app.get('/downloads/khushi-kirana-customer.apk', (_req, res, next) => {
     const customerApkPath = path.resolve(__dirname, '../../artifacts/apk/khushi-kirana-customer.apk');
     if (!fs.existsSync(customerApkPath)) return next();
@@ -117,8 +118,11 @@ export function createApp() {
 
   app.use((err, _req, res, _next) => {
     const statusCode = res.statusCode && res.statusCode !== 200 ? res.statusCode : (err.statusCode || 500);
+    const safeMessage = config.nodeEnv === 'production' && statusCode >= 500
+      ? 'Internal server error'
+      : (err.message || 'Internal server error');
     res.status(statusCode).json({
-      message: err.message || 'Internal server error',
+      message: safeMessage,
       stack: config.nodeEnv === 'production' ? undefined : err.stack
     });
   });
@@ -129,6 +133,13 @@ export function createApp() {
 const isDirectExecution = process.argv[1] && fileURLToPath(import.meta.url) === path.resolve(process.argv[1]);
 
 if (isDirectExecution) {
+  if (config.nodeEnv === 'production') {
+    const check = validateProductionConfig(process.env);
+    if (!check.valid) {
+      console.error('[FATAL_PRODUCTION_CONFIG]', check.errors.join(' | '));
+      process.exit(1);
+    }
+  }
   await connectDB();
   const app = createApp();
   const server = http.createServer(app);

@@ -10,19 +10,24 @@ services:
   backend:
     image: node:20-alpine
     working_dir: /app
-    command: sh -c "npm install --prefix backend && node backend/src/server.js"
+    command: sh -c "npm install --prefix packages/shared && npm install --prefix backend && node backend/src/server.js"
     ports:
       - "5001:5001"
     volumes:
       - ./:/app
+      - khushi_uploads:/var/data/uploads
     environment:
       - NODE_ENV=production
       - PORT=5001
+      - UPLOAD_DIR=/var/data/uploads
       - MONGODB_URI=mongodb://mongo:27017/khushi
       - JWT_SECRET=${JWT_SECRET}
       - PAYMENT_MODE=${PAYMENT_MODE:-test}
+      - CUSTOMER_APP_ORIGINS=${CUSTOMER_APP_ORIGINS:-https://khushikirana.in}
+      - ADMIN_APP_ORIGINS=${ADMIN_APP_ORIGINS:-https://portal.khushikirana.in}
     depends_on:
       - mongo
 
 volumes:
   mongo_data:
+  khushi_uploads:

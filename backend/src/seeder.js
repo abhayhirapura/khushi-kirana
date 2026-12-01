@@ -71,8 +71,12 @@ async function importData() {
       { upsert: true }
     );
 
-    // Demo accounts created ONLY when explicitly requested via --with-demo-accounts
+    // Demo accounts created ONLY when explicitly requested via --with-demo-accounts in non-production
     if (process.argv.includes('--with-demo-accounts')) {
+      if (process.env.NODE_ENV === 'production') {
+        console.error('[SECURITY] Refusing to seed demo accounts in NODE_ENV=production.');
+        process.exit(1);
+      }
       const ownerExists = await User.findOne({ role: 'owner' });
       if (!ownerExists) {
         await User.create({
