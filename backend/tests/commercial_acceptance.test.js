@@ -20,6 +20,8 @@ const { default: StoreSettings } = await import('../src/models/StoreSettings.js'
 const { InventoryBatch, StockMovement } = await import('../src/models/Inventory.js');
 const { AuditLog } = await import('../src/models/Operations.js');
 const { PaymentTransaction } = await import('../src/models/Payment.js');
+const { encryptBackupPayload } = await import('../src/services/backupService.js');
+const { generateTotpCode } = await import('../src/utils/totp.js');
 const { buildSeedProducts } = await import('../src/seeds/kiranaCatalogData.js');
 
 const TEST_DB_URI = 'mongodb://127.0.0.1:27017/khushi_commercial_test';
@@ -371,15 +373,43 @@ describe('Khushi Kirana — 18 Commercial Acceptance Scenarios', () => {
     expect(exportedSnap.body.data.orders.length).toBeGreaterThanOrEqual(3);
     expect(exportedSnap.body.data.inventoryBatches.length).toBeGreaterThanOrEqual(1);
     expect(exportedSnap.body.data.posShifts.length).toBeGreaterThanOrEqual(1);
+    expect(exportedSnap.body.data.paymentTransactions.length).toBeGreaterThanOrEqual(1);
+    expect(exportedSnap.body.data.refunds.length).toBeGreaterThanOrEqual(1);
+    expect(exportedSnap.body.data.auditLogs.length).toBeGreaterThanOrEqual(1);
+
+    process.env.BACKUP_ENCRYPTION_KEY = 'unit_test_encryption_secret_32chars';
+    const enc = encryptBackupPayload(exportedSnap.body);
+    expect(enc.encrypted).toBe(true);
+    const encryptedEnvelope = JSON.parse(enc.content);
 
     const restoreRes = await request(app)
       .post('/api/v1/admin/backup/restore')
       .set('Authorization', `Bearer ${ownerToken}`)
-      .send({ snapshot: exportedSnap.body, wipeExisting: true });
+      .send({ snapshot: encryptedEnvelope, wipeExisting: true });
     expect(restoreRes.status).toBe(200);
     expect(restoreRes.body.restoredCounts.Order).toBeGreaterThanOrEqual(3);
     expect(restoreRes.body.restoredCounts.User).toBeGreaterThanOrEqual(2);
+    expect(restoreRes.body.restoredCounts.PaymentTransaction).toBeGreaterThanOrEqual(1);
+    expect(restoreRes.body.restoredCounts.Refund).toBeGreaterThanOrEqual(1);
+    expect(restoreRes.body.restoredCounts.AuditLog).toBeGreaterThanOrEqual(1);
     expect(restoreRes.body.restoredCounts.StoreSettings).toBe(1);
+    delete process.env.BACKUP_ENCRYPTION_KEY;
+
+    // Free TOTP / Secret owner recovery works even without SMS OTP
+    const owner2faSetup = await request(app).post('/api/v1/admin/auth/2fa/setup').set('Authorization', `Bearer ${ownerToken}`);
+    const totpNow = generateTotpCode(owner2faSetup.body.secret);
+    await request(app).post('/api/v1/admin/auth/2fa/enable').set('Authorization', `Bearer ${ownerToken}`).send({ code: totpNow });
+    const totpReset = await request(app)
+      .post('/api/v1/admin/auth/recovery/confirm')
+      .send({ email: 'owner@khushikirana.test', totpCode: generateTotpCode(owner2faSetup.body.secret), newPassword: 'TotpRecovered#2026' });
+    expect(totpReset.status).toBe(200);
+    const reLogin = await request(app)
+      .post('/api/v1/admin/auth/login')
+      .send({ email: 'owner@khushikirana.test', password: 'TotpRecovered#2026', totpCode: generateTotpCode(owner2faSetup.body.secret) });
+    expect(reLogin.status).toBe(200);
+    // Refresh ownerToken back to OTP-disabled clean state for subsequent OTP recovery check below
+    ownerToken = reLogin.body.token;
+    await User.findOneAndUpdate({ email: 'owner@khushikirana.test' }, { twoFactorEnabled: false, $unset: { twoFactorSecret: 1 } });
 
     // Owner password recovery -> invalidates old ownerToken
     const recReq = await request(app)
