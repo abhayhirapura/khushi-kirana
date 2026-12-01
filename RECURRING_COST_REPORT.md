@@ -15,7 +15,7 @@ This report documents the **₹0/month recurring cloud architecture** configured
 | **Persistent Product Images** | Cloudinary Free (No credit card) | **₹0** | **₹0** | **25 monthly credits** (~1 GB storage / 1 GB delivery / 1,000 transforms); pauses on exhaustion without surprise billing. |
 | **Off-Site Encrypted Backups** | AES-256-GCM snapshots to Cloudinary Raw (`authenticated`) / Private GitHub Repo + Owner JSON Export | **₹0** | **₹0** | Covers all 18 collections including `PaymentTransaction`, `Refund`, `AuditLog`, `Order`, `KhataLedgerEntry`. |
 | **APK Hosting & Distribution** | GitHub Releases (`APK_DOWNLOAD_URL`) | **₹0** | **₹0** | Free file hosting up to 2 GB/asset; avoids Google Play `$25` account fee during pilot. |
-| **Customer & Shopkeeper Auth** | Free Phone/Email + Password + TOTP 2FA | **₹0** | **₹0** | Zero SMS charges (`OTP_PROVIDER=dev`). WhatsApp uses ₹0 click-to-chat (`wa.me`). |
+| **Customer & Shopkeeper Auth** | Free Phone/Email + Password + TOTP 2FA | **₹0** | **₹0** | Zero SMS charges (`OTP_PROVIDER=disabled`). WhatsApp uses ₹0 click-to-chat (`wa.me`). |
 | **Payment Acceptance** | Cash at Pickup + Direct Merchant UPI (`upi_direct`) + Digital Khata | **₹0 (0% fee)** | **₹0** | Goes directly to shopkeeper's bank UPI; verified manually by bank/UPI app check. |
 | **TOTAL LIVE FREE STACK** | *(Runs 24/7 with MacBook OFF)* | **₹0 / month** | **₹0 / year** | Subject to ~50s Render cold-start wakeup & M0 512 MB cap |
 

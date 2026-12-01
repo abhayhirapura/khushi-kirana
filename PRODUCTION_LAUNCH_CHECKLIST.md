@@ -33,7 +33,7 @@ Use this verification checklist before opening Khushi Kirana to real customers b
 ## 4. Production Android Signing & Distribution
 - [ ] Generate private RSA-2048 release keystores (`keytool`) for `com.khushikirana.customer` and `com.khushikirana.shopkeeper` and back them up securely offline.
 - [ ] Create gitignored `mobile-customer/android/keystore.properties` and `mobile-shopkeeper/android/keystore.properties` from `.example` templates.
-- [ ] Rebuild signed `.apk` (direct download / Shopkeeper private install) and `.aab` (Google Play Console) using `EXPO_PUBLIC_API_URL=https://api.khushikirana.in/api/v1`.
+- [ ] Rebuild signed `.apk` (direct download / Shopkeeper private install) and `.aab` (Google Play Console) using `PROD_API_URL=https://khushi-kirana-api.onrender.com/api/v1 ./scripts/build-prod-android.sh`.
 - [ ] Note for pilot testers moving from debug-signed APK to release-signed APK: users must **uninstall the debug-signed test APK first** before installing the production-signed APK due to Android signature mismatch protection.
 - [ ] Keep `khushi-kirana-shopkeeper.apk` strictly private (never upload to Google Play public store or customer website downloads).
 
