@@ -23,6 +23,8 @@ import {
   adminUpdateOrderStatus,
   adminTogglePackingItem,
   adminVerifyPickupHandover,
+  adminApproveOrder,
+  adminRejectOrder,
   adminProposePartialFulfilment,
   adminRemindPickup,
   adminConfirmDirectUpiPayment
@@ -41,6 +43,7 @@ import {
   adminSearchCustomers,
   adminGetCustomerDetail,
   adminUpdateCustomerCrm,
+  adminBlockCustomer,
   adminListStaff,
   adminCreateStaff,
   adminUpdateStaffRole,
@@ -92,8 +95,15 @@ import {
   recordSupplierPayment
 } from '../controllers/khataSupplierAccountingController.js';
 import { protect, requireAdminSession, requireRoles } from '../middleware/authMiddleware.js';
-import { authRateLimiter } from '../middleware/securityMiddleware.js';
+import { authRateLimiter, createPersistentRateLimiter } from '../middleware/securityMiddleware.js';
 import { config } from '../config/env.js';
+
+const adminLoginLimiter = createPersistentRateLimiter({
+  keyPrefix: 'admin_login',
+  windowMs: 15 * 60 * 1000,
+  max: 15,
+  message: 'Too many portal login attempts. Please wait 15 minutes.'
+});
 
 const upload = multer({
   storage: multer.memoryStorage(),
@@ -103,10 +113,10 @@ const upload = multer({
 const router = express.Router();
 
 // Private Shopkeeper Auth Endpoints
-router.post('/auth/bootstrap-owner', authRateLimiter, bootstrapOwnerAccount);
-router.post('/auth/login', authRateLimiter, loginAdminPortal);
-router.post('/auth/recovery/request', authRateLimiter, requestAdminPasswordRecovery);
-router.post('/auth/recovery/confirm', authRateLimiter, confirmAdminPasswordRecovery);
+router.post('/auth/bootstrap-owner', authRateLimiter, adminLoginLimiter, bootstrapOwnerAccount);
+router.post('/auth/login', authRateLimiter, adminLoginLimiter, loginAdminPortal);
+router.post('/auth/recovery/request', authRateLimiter, adminLoginLimiter, requestAdminPasswordRecovery);
+router.post('/auth/recovery/confirm', authRateLimiter, adminLoginLimiter, confirmAdminPasswordRecovery);
 
 // All routes below require authenticated Private Admin Portal session
 router.use(protect, requireAdminSession);
@@ -141,6 +151,8 @@ router.get('/orders', adminGetOrders);
 router.put('/orders/:id/status', adminUpdateOrderStatus);
 router.put('/orders/:id/pack-item', adminTogglePackingItem);
 router.post('/orders/:id/verify-pickup', adminVerifyPickupHandover);
+router.post('/orders/:id/approve', adminApproveOrder);
+router.post('/orders/:id/reject', adminRejectOrder);
 router.post('/orders/:id/partial-fulfilment', adminProposePartialFulfilment);
 router.post('/orders/:id/remind-pickup', adminRemindPickup);
 router.post('/orders/:id/confirm-upi', adminConfirmDirectUpiPayment);
@@ -179,6 +191,7 @@ router.post('/khata/:customerId/repay', recordKhataRepayment);
 router.get('/customers', adminSearchCustomers);
 router.get('/customers/:id', adminGetCustomerDetail);
 router.put('/customers/:id', adminUpdateCustomerCrm);
+router.post('/customers/:id/block', adminBlockCustomer);
 router.get('/staff', requireRoles('owner'), adminListStaff);
 router.post('/staff', requireRoles('owner'), adminCreateStaff);
 router.put('/staff/:id', requireRoles('owner'), adminUpdateStaffRole);

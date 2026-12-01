@@ -2,6 +2,7 @@ import helmet from 'helmet';
 import rateLimit from 'express-rate-limit';
 import { config } from '../config/env.js';
 import { sanitizeMongoPayload } from '../utils/sanitize.js';
+import RateLimitBucket from '../models/RateLimitBucket.js';
 
 export const securityHeaders = helmet({
   contentSecurityPolicy: false,
@@ -53,3 +54,53 @@ export const validateBody = (schema) => (req, res, next) => {
   req.body = parsed.data;
   next();
 };
+
+/**
+ * MongoDB-backed persistent rate limiter surviving container sleeps/restarts on Render Free.
+ */
+export function createPersistentRateLimiter({
+  keyPrefix,
+  windowMs = 15 * 60 * 1000,
+  max = 20,
+  testMax = 5000,
+  keyGenerator = (req) => req.ip || 'unknown',
+  message = 'Too many requests. Please wait a few minutes before retrying.'
+}) {
+  return async (req, res, next) => {
+    try {
+      const configuredTestMax = req.headers['x-test-rate-limit-max'] && config.nodeEnv === 'test'
+        ? Number(req.headers['x-test-rate-limit-max'])
+        : null;
+      const limit = Number.isFinite(configuredTestMax) && configuredTestMax > 0
+        ? configuredTestMax
+        : (config.nodeEnv === 'test' ? testMax : max);
+
+      const rawId = String(keyGenerator(req) || req.ip || 'unknown').toLowerCase().slice(0, 120);
+      const bucketKey = `${keyPrefix}:${rawId}`;
+      const now = Date.now();
+      const nextReset = new Date(now + windowMs);
+
+      let bucket = await RateLimitBucket.findOneAndUpdate(
+        { key: bucketKey, resetAt: { $gt: new Date(now) } },
+        { $inc: { count: 1 } },
+        { new: true }
+      );
+      if (!bucket) {
+        bucket = await RateLimitBucket.findOneAndUpdate(
+          { key: bucketKey },
+          { $set: { count: 1, resetAt: nextReset } },
+          { upsert: true, new: true }
+        );
+      }
+
+      if (bucket.count > limit) {
+        const retryAfterSeconds = Math.max(1, Math.ceil((bucket.resetAt.getTime() - now) / 1000));
+        res.setHeader('Retry-After', String(retryAfterSeconds));
+        return res.status(429).json({ message, retryAfterSeconds });
+      }
+      return next();
+    } catch {
+      return next();
+    }
+  };
+}

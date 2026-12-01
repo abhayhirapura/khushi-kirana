@@ -22,6 +22,9 @@ export const protect = async (req, res, next) => {
     if (!user || !user.isActive) {
       return res.status(401).json({ message: 'Not authorized, account inactive or not found' });
     }
+    if (user.isBlocked) {
+      return res.status(403).json({ message: 'Your account has been restricted by store management.' });
+    }
     if ((user.tokenVersion || 0) !== (decoded.tv || 0)) {
       return res.status(401).json({ message: 'Session expired. Please log in again.' });
     }
@@ -39,7 +42,7 @@ export const optionalAuth = async (req, _res, next) => {
   try {
     const decoded = jwt.verify(token, config.jwtSecret);
     const user = await User.findById(decoded.id).select('-password -otpHash -twoFactorSecret');
-    if (user && user.isActive && (user.tokenVersion || 0) === (decoded.tv || 0)) {
+    if (user && user.isActive && !user.isBlocked && (user.tokenVersion || 0) === (decoded.tv || 0)) {
       req.user = user;
       req.authClaims = decoded;
     }

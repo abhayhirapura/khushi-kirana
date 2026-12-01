@@ -9,10 +9,13 @@ export function getSmsProviderStatus() {
   const provider = (process.env.OTP_PROVIDER || 'dev').toLowerCase();
   const smsDisabled = provider === 'disabled' || provider === 'off' || provider === 'none';
   const msg91Configured = provider === 'msg91' && Boolean(process.env.MSG91_AUTH_KEY && process.env.MSG91_TEMPLATE_ID);
+  const fast2smsConfigured =
+    provider === 'fast2sms' &&
+    Boolean(process.env.FAST2SMS_API_KEY && process.env.FAST2SMS_SENDER_ID && process.env.FAST2SMS_TEMPLATE_ID);
   const twilioConfigured =
     provider === 'twilio' &&
     Boolean(process.env.TWILIO_ACCOUNT_SID && process.env.TWILIO_AUTH_TOKEN && process.env.TWILIO_FROM_NUMBER);
-  const externalSmsActive = !smsDisabled && (msg91Configured || twilioConfigured);
+  const externalSmsActive = !smsDisabled && (msg91Configured || fast2smsConfigured || twilioConfigured);
 
   return {
     provider,
@@ -59,6 +62,27 @@ export async function dispatchOtpSms({ phone, otp, expiresMinutes = 5 }) {
       throw new Error(`MSG91 HTTP ${resp.status}`);
     }
     return { deliveredVia: 'msg91' };
+  }
+
+  if (status.provider === 'fast2sms' && status.externalSmsActive) {
+    const resp = await fetch('https://www.fast2sms.com/dev/bulkV2', {
+      method: 'POST',
+      headers: {
+        authorization: process.env.FAST2SMS_API_KEY,
+        'Content-Type': 'application/json'
+      },
+      body: JSON.stringify({
+        route: 'dlt',
+        sender_id: process.env.FAST2SMS_SENDER_ID,
+        message: process.env.FAST2SMS_TEMPLATE_ID,
+        variables_values: String(otp),
+        numbers: String(phone)
+      })
+    });
+    if (!resp.ok) {
+      throw new Error(`Fast2SMS HTTP ${resp.status}`);
+    }
+    return { deliveredVia: 'fast2sms' };
   }
 
   if (status.provider === 'twilio' && status.externalSmsActive) {

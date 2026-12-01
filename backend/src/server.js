@@ -13,6 +13,7 @@ import { openApiSpec } from './config/openapi.js';
 import { securityHeaders, noSqlSanitizer, apiRateLimiter } from './middleware/securityMiddleware.js';
 import { setSocketIO, registerSseClient } from './services/notificationService.js';
 import { scheduleAutomatedBackups } from './services/backupService.js';
+import { releaseExpiredOrders } from './controllers/orderController.js';
 import StoreSettings from './models/StoreSettings.js';
 import Category from './models/Category.js';
 import { SEED_CATEGORIES } from './seeds/kiranaCatalogData.js';
@@ -247,5 +248,10 @@ if (isDirectExecution) {
   server.listen(config.port, process.env.HOST || '0.0.0.0', () => {
     console.log(`Khushi Kirana API v2 running in ${config.nodeEnv} mode on port ${config.port}`);
     scheduleAutomatedBackups();
+    if (config.nodeEnv !== 'test') {
+      setInterval(() => {
+        releaseExpiredOrders().catch((e) => console.warn('[OrderExpirySweep]', e.message));
+      }, 10 * 60 * 1000).unref();
+    }
   });
 }

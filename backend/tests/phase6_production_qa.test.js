@@ -17,6 +17,8 @@ const { createApp } = await import('../src/server.js');
 const { parseCloudinaryUrl, processAndStoreProductImage } = await import('../src/services/mediaService.js');
 const { config } = await import('../src/config/env.js');
 const { default: User } = await import('../src/models/User.js');
+const { setEmailDispatchOverrideForTests } = await import('../src/services/emailProviderAdapter.js');
+const { setTurnstileVerifierForTests } = await import('../src/services/captchaService.js');
 
 const TEST_DB_URI = 'mongodb://127.0.0.1:27017/khushi_phase6_qa';
 const app = createApp();
@@ -195,22 +197,47 @@ describe('Phase 6 Production Security, Privacy, Media Persistence & Guardrail Ve
         .send({ name: 'No Pass User', phone: '9826555555' });
       expect(noPassReg.status).toBe(400);
 
-      // Secure password registration and password login work cleanly
+      // Secure email registration with Turnstile + Brevo email verification (never leaks code in production)
+      let capturedCode = '';
+      setTurnstileVerifierForTests(({ token }) => token === 'valid_turnstile_tok');
+      setEmailDispatchOverrideForTests(({ code }) => {
+        capturedCode = code;
+        return { deliveredVia: 'brevo' };
+      });
+      process.env.BREVO_API_KEY = 'xkeysib_test_dummy';
+      process.env.EMAIL_FROM = 'noreply@khushikirana.test';
+
       const passReg = await request(app)
         .post('/api/v1/auth/register')
         .set('Origin', config.customerOrigins[0])
-        .send({ name: 'Prod Buyer', phone: '9826555555', password: 'BuyerPass#2026' });
+        .send({ name: 'Prod Buyer', email: 'prodbuyer@khushi.test', password: 'BuyerPass#2026', captchaToken: 'valid_turnstile_tok' });
       expect(passReg.status).toBe(201);
       expect(passReg.body.token).toBeTruthy();
+      expect(passReg.body.isEmailVerified).toBe(false);
+      expect(passReg.body.testEmailCode).toBeUndefined();
+      expect(passReg.body.devEmailCode).toBeUndefined();
+      expect(capturedCode).toMatch(/^\d{6}$/);
+
+      const verifyEmailRes = await request(app)
+        .post('/api/v1/auth/email/verify')
+        .set('Origin', config.customerOrigins[0])
+        .send({ email: 'prodbuyer@khushi.test', code: capturedCode });
+      expect(verifyEmailRes.status).toBe(200);
+      expect(verifyEmailRes.body.isEmailVerified).toBe(true);
+      expect(verifyEmailRes.body.isPhoneVerified).toBe(false);
 
       const passLogin = await request(app)
         .post('/api/v1/auth/login')
         .set('Origin', config.customerOrigins[0])
-        .send({ phone: '9826555555', password: 'BuyerPass#2026' });
+        .send({ email: 'prodbuyer@khushi.test', password: 'BuyerPass#2026' });
       expect(passLogin.status).toBe(200);
       expect(passLogin.body.token).toBeTruthy();
     } finally {
       config.nodeEnv = prevEnv;
+      setTurnstileVerifierForTests(null);
+      setEmailDispatchOverrideForTests(null);
+      delete process.env.BREVO_API_KEY;
+      delete process.env.EMAIL_FROM;
       if (prevOtpProvider === undefined) delete process.env.OTP_PROVIDER;
       else process.env.OTP_PROVIDER = prevOtpProvider;
     }

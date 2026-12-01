@@ -54,7 +54,14 @@ const userSchema = new mongoose.Schema({
   role: { type: String, enum: ALL_ROLES, default: 'customer' },
   permissions: [{ type: String }],
   isActive: { type: Boolean, default: true },
+  isBlocked: { type: Boolean, default: false },
+  blockedReason: { type: String, default: '' },
+  blockedAt: { type: Date },
+  blockedBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User' },
   isPhoneVerified: { type: Boolean, default: false },
+  isEmailVerified: { type: Boolean, default: false },
+  googleId: { type: String, unique: true, sparse: true },
+  authProviders: [{ type: String, enum: ['password', 'google', 'mobile_otp'] }],
   preferredLanguage: { type: String, enum: ['hi', 'en', 'hi-Latn', 'gu'], default: 'hi' },
   addresses: [addressSchema],
 
@@ -72,10 +79,19 @@ const userSchema = new mongoose.Schema({
   // Private shopkeeper CRM notes (never exposed to customer)
   internalNotes: { type: String, default: '' },
 
-  // OTP & 2FA Security
+  // OTP, Email Verification, Password Reset & 2FA Security
   otpHash: { type: String },
   otpExpiresAt: { type: Date },
   otpAttempts: { type: Number, default: 0 },
+  otpLastSentAt: { type: Date },
+  emailVerificationCodeHash: { type: String },
+  emailVerificationExpiresAt: { type: Date },
+  emailVerificationAttempts: { type: Number, default: 0 },
+  emailLastSentAt: { type: Date },
+  passwordResetCodeHash: { type: String },
+  passwordResetExpiresAt: { type: Date },
+  passwordResetAttempts: { type: Number, default: 0 },
+  passwordResetLastSentAt: { type: Date },
   twoFactorEnabled: { type: Boolean, default: false },
   twoFactorSecret: { type: String },
   loginAttempts: { type: Number, default: 0 },

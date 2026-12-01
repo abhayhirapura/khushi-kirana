@@ -24,6 +24,9 @@ import { processOrderRefund } from '../services/paymentService.js';
 import { emitRealtimeEvent, sendNotification } from '../services/notificationService.js';
 import { recordAudit } from '../services/auditService.js';
 import { getSmsProviderStatus } from '../services/smsProviderAdapter.js';
+import { getEmailProviderStatus } from '../services/emailProviderAdapter.js';
+import { getGoogleAuthStatus } from '../services/googleAuthService.js';
+import { getCaptchaStatus, verifyAbuseProtection } from '../services/captchaService.js';
 
 export const getPublicStoreConfig = async (_req, res) => {
   const settings = await StoreSettings.getSingleton();
@@ -50,7 +53,19 @@ export const getPublicStoreConfig = async (_req, res) => {
     gstin: settings.gstin || '',
     authCapabilities: {
       otpSmsEnabled: Boolean(getSmsProviderStatus().externalSmsActive),
+      smsProvider: getSmsProviderStatus().provider,
+      emailVerificationRequired: true,
+      emailProviderActive: Boolean(getEmailProviderStatus().externalEmailActive),
+      googleAuthEnabled: Boolean(getGoogleAuthStatus().enabled),
+      googleWebClientId: getGoogleAuthStatus().webClientId,
+      googleAndroidClientId: getGoogleAuthStatus().androidClientId,
       passwordAuthEnabled: true
+    },
+    securityCapabilities: {
+      turnstileEnabled: Boolean(getCaptchaStatus().turnstileEnabled),
+      turnstileSiteKey: getCaptchaStatus().siteKey,
+      orderPlacementSafe: config.nodeEnv !== 'production' || Boolean(getCaptchaStatus().secretConfigured),
+      guestCheckoutAllowed: false
     },
     paymentPreferences: {
       acceptCashAtStore: settings.setupWizard?.acceptCashAtStore !== false,
@@ -173,13 +188,38 @@ export const createOrder = async (req, res) => {
       paymentMethod = 'pay_at_store',
       couponCode = '',
       redeemLoyaltyPoints = 0,
-      guestContact = null,
       source = 'web',
+      captchaToken = '',
       idempotencyKey = null
     } = req.body;
 
+    // Security: Prevent unauthenticated guest order creation and unverified accounts from ordering
+    if (!req.user) {
+      return res.status(401).json({
+        code: 'AUTH_REQUIRED',
+        message: 'Please sign in and verify your email or mobile number before placing an order.'
+      });
+    }
+
+    const orderingUser = await User.findById(req.user._id);
+    if (!orderingUser || !orderingUser.isActive || orderingUser.isBlocked) {
+      return res.status(403).json({
+        code: 'ACCOUNT_BLOCKED',
+        message: 'Your account has been restricted by store management.'
+      });
+    }
+
+    if (!orderingUser.isEmailVerified && !orderingUser.isPhoneVerified) {
+      return res.status(403).json({
+        code: 'CONTACT_VERIFICATION_REQUIRED',
+        message: 'Please verify your email address or mobile number before placing an order.'
+      });
+    }
+
+    await verifyAbuseProtection({ req, source, captchaToken, action: 'checkout' });
+
     if (idempotencyKey) {
-      const existing = await Order.findOne({ idempotencyKey });
+      const existing = await Order.findOne({ idempotencyKey, customer: req.user._id });
       if (existing) {
         return res.status(200).json(Order.toCustomerDTO(existing));
       }
@@ -187,6 +227,48 @@ export const createOrder = async (req, res) => {
 
     if (!Array.isArray(orderItems) || orderItems.length === 0) {
       return res.status(400).json({ message: 'Order must include at least one item' });
+    }
+
+    // Release expired reservations before stock & quota checks
+    await releaseExpiredOrders().catch(() => {});
+
+    // Prevent excessive unpaid active orders
+    const activeUnpaidCount = await Order.countDocuments({
+      customer: orderingUser._id,
+      paymentStatus: { $in: ['unpaid', 'pending'] },
+      fulfillmentStatus: { $nin: ['completed', 'collected', 'delivered', 'cancelled'] }
+    });
+    const maxUnpaidOrders = Number(process.env.MAX_ACTIVE_UNPAID_ORDERS || 2);
+    if (paymentMethod !== 'razorpay' && activeUnpaidCount >= maxUnpaidOrders) {
+      return res.status(429).json({
+        code: 'TOO_MANY_UNPAID_ORDERS',
+        message: `You already have ${activeUnpaidCount} active pending/unpaid orders. Please complete or cancel an existing order first.`
+      });
+    }
+
+    // Duplicate order detection within 3 minutes for identical basket items
+    const normalizedItemSpec = orderItems
+      .map((it) => `${it.product || it.productId}:${it.variantId || 'default'}:${Math.max(1, Math.round(Number(it.quantity) || 1))}`)
+      .sort()
+      .join('|');
+    const itemsFingerprint = crypto
+      .createHash('sha256')
+      .update(`${orderingUser._id}:${fulfillmentType}:${normalizedItemSpec}`)
+      .digest('hex');
+
+    const recentDup = await Order.findOne({
+      customer: orderingUser._id,
+      itemsFingerprint,
+      fulfillmentStatus: { $ne: 'cancelled' },
+      createdAt: { $gte: new Date(Date.now() - 3 * 60 * 1000) }
+    });
+    if (recentDup && !idempotencyKey) {
+      return res.status(409).json({
+        code: 'DUPLICATE_ORDER',
+        message: `Duplicate order detected (${recentDup.orderNumber}). Wait 3 minutes or change quantities before reordering.`,
+        existingOrderId: recentDup._id,
+        existingOrderNumber: recentDup.orderNumber
+      });
     }
 
     const settings = await StoreSettings.getSingleton();
@@ -415,7 +497,37 @@ export const createOrder = async (req, res) => {
     const deliveryOtp = String(crypto.randomInt(1000, 9999));
     const dNow = new Date();
     const ymd = `${dNow.getFullYear()}${String(dNow.getMonth() + 1).padStart(2, '0')}${String(dNow.getDate()).padStart(2, '0')}`;
-    const generatedOrderNumber = `KK-${ymd}-${crypto.randomInt(1000, 9999)}`;
+    const generatedOrderNumber = `KK-${ymd}-${crypto.randomBytes(3).toString('hex').toUpperCase()}`;
+
+    // Determine whether order requires manual shopkeeper approval
+    const [priorCompletedOrders, recentCancellations] = await Promise.all([
+      Order.countDocuments({
+        customer: orderingUser._id,
+        fulfillmentStatus: { $in: ['collected', 'delivered', 'completed'] }
+      }),
+      Order.countDocuments({
+        customer: orderingUser._id,
+        fulfillmentStatus: 'cancelled',
+        createdAt: { $gte: new Date(Date.now() - 7 * 24 * 60 * 60 * 1000) }
+      })
+    ]);
+
+    const approvalReasons = [];
+    if (!orderingUser.isPhoneVerified && priorCompletedOrders === 0) {
+      approvalReasons.push('First-time customer without verified mobile number');
+    }
+    if (!orderingUser.isPhoneVerified && totalPayablePaise >= 250000) {
+      approvalReasons.push('High-value order (₹2,500+) without verified mobile number');
+    }
+    if (recentCancellations >= 2) {
+      approvalReasons.push('Multiple recent cancelled orders');
+    }
+    const requiresShopkeeperApproval = approvalReasons.length > 0;
+    const isUnpaidOnlineOrder = paymentMethod !== 'razorpay' && paymentMethod !== 'khata';
+    const reservationTtlMs = (Number(process.env.ORDER_RESERVATION_TTL_MINUTES) || 120) * 60 * 1000;
+    const expiresAt = (requiresShopkeeperApproval || isUnpaidOnlineOrder)
+      ? new Date(Date.now() + reservationTtlMs)
+      : undefined;
 
     let directUpiDetails;
     if (paymentMethod === 'upi_direct') {
@@ -434,8 +546,7 @@ export const createOrder = async (req, res) => {
 
     const orderDoc = new Order({
       orderNumber: generatedOrderNumber,
-      customer: req.user?._id || undefined,
-      guestContact: !req.user ? guestContact : undefined,
+      customer: orderingUser._id,
       source,
       fulfillmentType,
       fulfillmentStatus: 'placed',
@@ -443,6 +554,11 @@ export const createOrder = async (req, res) => {
       paymentMethod,
       directUpiDetails,
       orderItems: builtItems,
+      itemsFingerprint,
+      requiresShopkeeperApproval,
+      approvalStatus: requiresShopkeeperApproval ? 'pending_approval' : 'not_required',
+      approvalReason: approvalReasons.join('; '),
+      expiresAt,
       pricing: {
         itemsSubtotalPaise,
         mrpSavingsPaise,
@@ -857,6 +973,11 @@ export const adminUpdateOrderStatus = async (req, res) => {
     if (!order) return res.status(404).json({ message: 'Order not found' });
 
     if (fulfillmentStatus) {
+      if (order.requiresShopkeeperApproval && order.approvalStatus === 'pending_approval' && fulfillmentStatus !== 'cancelled') {
+        return res.status(400).json({
+          message: 'This order requires shopkeeper approval before confirmation or packing. Please approve or reject it first.'
+        });
+      }
       if (!isValidFulfillmentTransition(order.fulfillmentType, order.fulfillmentStatus, fulfillmentStatus)) {
         return res.status(400).json({
           message: `Invalid state transition from "${order.fulfillmentStatus}" to "${fulfillmentStatus}"`
@@ -918,6 +1039,9 @@ export const adminTogglePackingItem = async (req, res) => {
   const { itemId, packed } = req.body;
   const order = await Order.findById(req.params.id);
   if (!order) return res.status(404).json({ message: 'Order not found' });
+  if (order.requiresShopkeeperApproval && order.approvalStatus === 'pending_approval') {
+    return res.status(400).json({ message: 'Approve pending order before packing items.' });
+  }
 
   const item = order.orderItems.id(itemId);
   if (!item) return res.status(404).json({ message: 'Order item not found' });
@@ -939,6 +1063,9 @@ export const adminVerifyPickupHandover = async (req, res) => {
     if (!order) return res.status(404).json({ message: 'Order not found' });
     if (order.fulfillmentType !== 'pickup') {
       return res.status(400).json({ message: 'Order is not a pickup order' });
+    }
+    if (order.requiresShopkeeperApproval && order.approvalStatus === 'pending_approval') {
+      return res.status(400).json({ message: 'Order must be approved by shopkeeper before handover.' });
     }
 
     let verified = false;
@@ -1285,6 +1412,201 @@ export const adminConfirmDirectUpiPayment = async (req, res) => {
     emitRealtimeEvent(`order:${order._id}`, 'order:status', { orderId: order._id, paymentStatus: 'paid' });
     emitRealtimeEvent('shopkeeper', 'order:updated', { orderId: order._id, paymentStatus: 'paid' });
 
+    res.json(order);
+  } catch (error) {
+    res.status(500).json({ message: error.message });
+  }
+};
+
+/**
+ * Automatically expires stale unapproved/unpaid placed orders past expiresAt and restores reserved inventory.
+ */
+export async function releaseExpiredOrders() {
+  const now = new Date();
+  const expiredOrders = await Order.find({
+    fulfillmentStatus: 'placed',
+    paymentStatus: { $in: ['unpaid', 'pending', 'khata_billed'] },
+    expiresAt: { $lte: now },
+    stockDeducted: true
+  }).limit(50);
+
+  let releasedCount = 0;
+  for (const order of expiredOrders) {
+    await restoreInventory(order.orderItems, {
+      movementType: 'cancellation_restore',
+      referenceType: 'Order',
+      referenceId: order._id,
+      note: 'Order reservation expired automatically'
+    });
+    order.stockDeducted = false;
+    order.fulfillmentStatus = 'cancelled';
+    if (order.approvalStatus === 'pending_approval') {
+      order.approvalStatus = 'rejected';
+      order.rejectedAt = now;
+    }
+    order.cancellation = {
+      reason: 'Order reservation expired automatically',
+      cancelledAt: now
+    };
+    order.statusHistory.push({
+      status: 'cancelled',
+      note: 'Order reservation expired automatically; reserved stock restored'
+    });
+    await order.save();
+
+    if (order.paymentMethod === 'khata' && order.paymentStatus === 'khata_billed' && order.customer) {
+      const updatedUser = await User.findByIdAndUpdate(
+        order.customer,
+        { $inc: { khataBalancePaise: -order.pricing.totalPayablePaise } },
+        { new: true }
+      );
+      if (updatedUser) {
+        await KhataLedgerEntry.create({
+          accountType: 'customer',
+          customer: order.customer,
+          entryType: 'adjustment_credit',
+          amountPaise: order.pricing.totalPayablePaise,
+          direction: 'credit',
+          balanceAfterPaise: updatedUser.khataBalancePaise,
+          order: order._id,
+          note: `Expired order ${order.orderNumber} Khata reversal`
+        });
+      }
+    }
+    releasedCount += 1;
+  }
+
+  return { releasedCount };
+}
+
+export const adminApproveOrder = async (req, res) => {
+  try {
+    const order = await Order.findById(req.params.id);
+    if (!order) return res.status(404).json({ message: 'Order not found' });
+    if (order.fulfillmentStatus === 'cancelled') {
+      return res.status(400).json({ message: 'Cancelled orders cannot be approved' });
+    }
+
+    order.approvalStatus = 'approved';
+    order.approvedBy = req.user._id;
+    order.approvedAt = new Date();
+    if (order.fulfillmentStatus === 'placed') {
+      order.fulfillmentStatus = 'confirmed';
+    }
+    order.statusHistory.push({
+      status: order.fulfillmentStatus,
+      note: req.body?.note || 'Approved by shopkeeper',
+      changedBy: req.user._id
+    });
+    await order.save();
+
+    await recordAudit({
+      actor: req.user,
+      action: 'order_approved',
+      entityType: 'Order',
+      entityId: order._id,
+      after: { approvalStatus: 'approved', fulfillmentStatus: order.fulfillmentStatus },
+      req
+    });
+
+    if (order.customer) {
+      await sendNotification({
+        recipientId: order.customer,
+        recipientRole: 'customer',
+        eventType: 'order_approved',
+        title: `Order Approved (${order.orderNumber})`,
+        body: 'Your order has been approved by Khushi Kirana and is being prepared.',
+        dedupeKey: `order_approved:${order._id}`
+      });
+    }
+    emitRealtimeEvent(`order:${order._id}`, 'order:status', {
+      orderId: order._id,
+      approvalStatus: 'approved',
+      fulfillmentStatus: order.fulfillmentStatus
+    });
+    res.json(order);
+  } catch (error) {
+    res.status(500).json({ message: error.message });
+  }
+};
+
+export const adminRejectOrder = async (req, res) => {
+  try {
+    const reason = String(req.body?.reason || 'Rejected by shopkeeper verification review').trim();
+    const order = await Order.findById(req.params.id);
+    if (!order) return res.status(404).json({ message: 'Order not found' });
+    if (['collected', 'delivered', 'completed', 'cancelled'].includes(order.fulfillmentStatus)) {
+      return res.status(400).json({ message: `Cannot reject order in status "${order.fulfillmentStatus}"` });
+    }
+
+    if (order.stockDeducted) {
+      await restoreInventory(order.orderItems, {
+        movementType: 'cancellation_restore',
+        referenceType: 'Order',
+        referenceId: order._id,
+        performedBy: req.user._id,
+        note: reason
+      });
+      order.stockDeducted = false;
+    }
+
+    order.approvalStatus = 'rejected';
+    order.rejectedAt = new Date();
+    order.fulfillmentStatus = 'cancelled';
+    order.cancellation = {
+      reason,
+      cancelledAt: new Date(),
+      cancelledBy: req.user._id
+    };
+    order.statusHistory.push({
+      status: 'cancelled',
+      note: reason,
+      changedBy: req.user._id
+    });
+    await order.save();
+
+    if (order.paymentStatus === 'paid' && order.pricing.paidAmountPaise > 0) {
+      await processOrderRefund({
+        orderId: order._id,
+        amountPaise: order.pricing.paidAmountPaise,
+        reason,
+        actorId: req.user._id
+      });
+    } else if (order.paymentMethod === 'khata' && order.paymentStatus === 'khata_billed' && order.customer) {
+      const updatedUser = await User.findByIdAndUpdate(
+        order.customer,
+        { $inc: { khataBalancePaise: -order.pricing.totalPayablePaise } },
+        { new: true }
+      );
+      if (updatedUser) {
+        await KhataLedgerEntry.create({
+          accountType: 'customer',
+          customer: order.customer,
+          entryType: 'adjustment_credit',
+          amountPaise: order.pricing.totalPayablePaise,
+          direction: 'credit',
+          balanceAfterPaise: updatedUser.khataBalancePaise,
+          order: order._id,
+          note: `Rejected order ${order.orderNumber} reversal`,
+          recordedBy: req.user._id
+        });
+      }
+    }
+
+    await recordAudit({
+      actor: req.user,
+      action: 'order_rejected',
+      entityType: 'Order',
+      entityId: order._id,
+      after: { approvalStatus: 'rejected', fulfillmentStatus: 'cancelled', reason },
+      req
+    });
+
+    emitRealtimeEvent(`order:${order._id}`, 'order:status', {
+      orderId: order._id,
+      approvalStatus: 'rejected',
+      fulfillmentStatus: 'cancelled'
+    });
     res.json(order);
   } catch (error) {
     res.status(500).json({ message: error.message });

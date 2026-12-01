@@ -130,9 +130,23 @@ const orderSchema = new mongoose.Schema({
   paidAt: { type: Date },
 
   idempotencyKey: { type: String, unique: true, sparse: true },
+  itemsFingerprint: { type: String, index: true },
   reservationId: { type: mongoose.Schema.Types.ObjectId, ref: 'StockReservation' },
   stockDeducted: { type: Boolean, default: false },
   loyaltyCredited: { type: Boolean, default: false },
+
+  requiresShopkeeperApproval: { type: Boolean, default: false, index: true },
+  approvalStatus: {
+    type: String,
+    enum: ['not_required', 'pending_approval', 'approved', 'rejected'],
+    default: 'not_required',
+    index: true
+  },
+  approvalReason: { type: String, default: '' },
+  approvedBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User' },
+  approvedAt: { type: Date },
+  rejectedAt: { type: Date },
+  expiresAt: { type: Date, index: true },
 
   statusHistory: [{
     status: String,
@@ -243,6 +257,10 @@ orderSchema.statics.toCustomerDTO = function (doc) {
     partialFulfilmentProposal: obj.partialFulfilmentProposal?.status && obj.partialFulfilmentProposal.status !== 'none'
       ? obj.partialFulfilmentProposal
       : undefined,
+    requiresShopkeeperApproval: Boolean(obj.requiresShopkeeperApproval),
+    approvalStatus: obj.approvalStatus || 'not_required',
+    approvalReason: obj.approvalReason || '',
+    expiresAt: obj.expiresAt || undefined,
     createdAt: obj.createdAt,
     updatedAt: obj.updatedAt
   };

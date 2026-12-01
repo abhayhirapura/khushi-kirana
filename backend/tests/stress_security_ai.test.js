@@ -41,6 +41,7 @@ beforeAll(async () => {
     .post('/api/auth/register')
     .send({ name: 'Stress Buyer', phone: '9876500001', password: 'UserPass#123' });
   customerToken = reg.body.token;
+  await User.findByIdAndUpdate(reg.body._id, { isPhoneVerified: true });
 });
 
 afterAll(async () => {

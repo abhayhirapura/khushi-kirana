@@ -1,5 +1,5 @@
 import Order from '../models/Order.js';
-import User, { ALL_ROLES } from '../models/User.js';
+import User, { ALL_ROLES, ADMIN_ROLES } from '../models/User.js';
 import Product from '../models/Product.js';
 import StoreSettings from '../models/StoreSettings.js';
 import { PricingRule, PriceHistory } from '../models/Pricing.js';
@@ -19,6 +19,9 @@ import {
 } from '../services/backupService.js';
 import { getAiProviderStatus } from '../services/aiProviderAdapter.js';
 import { getSmsProviderStatus } from '../services/smsProviderAdapter.js';
+import { getEmailProviderStatus } from '../services/emailProviderAdapter.js';
+import { getGoogleAuthStatus } from '../services/googleAuthService.js';
+import { getCaptchaStatus } from '../services/captchaService.js';
 import { getPaymentCapabilities } from '../services/paymentService.js';
 import { isStoreAddressConfigured } from '@khushi/shared';
 
@@ -221,7 +224,7 @@ export const adminUpdateCustomerCrm = async (req, res) => {
   const customer = await User.findById(req.params.id);
   if (!customer) return res.status(404).json({ message: 'Customer not found' });
 
-  const before = { khataApproved: customer.khataApproved, khataCreditLimitPaise: customer.khataCreditLimitPaise };
+  const before = { khataApproved: customer.khataApproved, khataCreditLimitPaise: customer.khataCreditLimitPaise, isBlocked: customer.isBlocked };
   if (req.body.khataApproved !== undefined) customer.khataApproved = Boolean(req.body.khataApproved);
   if (req.body.khataCreditLimitPaise !== undefined) customer.khataCreditLimitPaise = Math.max(0, Number(req.body.khataCreditLimitPaise));
   if (req.body.internalNotes !== undefined) customer.internalNotes = req.body.internalNotes;
@@ -230,6 +233,43 @@ export const adminUpdateCustomerCrm = async (req, res) => {
 
   await recordAudit({ actor: req.user, action: 'customer_crm_updated', entityType: 'User', entityId: customer._id, before, after: req.body, req });
   res.json(customer);
+};
+
+export const adminBlockCustomer = async (req, res) => {
+  const customer = await User.findById(req.params.id);
+  if (!customer) return res.status(404).json({ message: 'Customer not found' });
+  if (ADMIN_ROLES.includes(customer.role)) {
+    return res.status(403).json({ message: 'Cannot block shopkeeper/staff account via customer block endpoint' });
+  }
+
+  const blocked = req.body?.blocked !== false;
+  const reason = String(req.body?.reason || (blocked ? 'Blocked by shopkeeper due to suspicious activity' : '')).trim();
+  const before = { isBlocked: customer.isBlocked, blockedReason: customer.blockedReason };
+
+  customer.isBlocked = blocked;
+  customer.blockedReason = blocked ? reason : '';
+  customer.blockedAt = blocked ? new Date() : undefined;
+  customer.blockedBy = blocked ? req.user._id : undefined;
+  if (blocked) {
+    customer.tokenVersion = (customer.tokenVersion || 0) + 1;
+  }
+  await customer.save();
+
+  await recordAudit({
+    actor: req.user,
+    action: blocked ? 'customer_blocked' : 'customer_unblocked',
+    entityType: 'User',
+    entityId: customer._id,
+    before,
+    after: { isBlocked: customer.isBlocked, reason },
+    req
+  });
+  res.json({
+    _id: customer._id,
+    name: customer.name,
+    isBlocked: customer.isBlocked,
+    blockedReason: customer.blockedReason
+  });
 };
 
 export const adminListStaff = async (_req, res) => {
@@ -467,7 +507,14 @@ export const getBusinessReadiness = async (_req, res) => {
     totalCount: checklist.length,
     inventoryMode: settings.inventoryMode || 'demo_preview',
     counts: { totalProducts, verifiedProducts, sampleProducts, activeRules, staffCount },
-    externalIntegrations: { payment: paymentCapabilities, ai: aiStatus, sms: smsStatus },
+    externalIntegrations: {
+      payment: paymentCapabilities,
+      ai: aiStatus,
+      sms: smsStatus,
+      email: getEmailProviderStatus(),
+      google: getGoogleAuthStatus(),
+      captcha: getCaptchaStatus()
+    },
     setupWizard: settings.setupWizard,
     checklist
   });

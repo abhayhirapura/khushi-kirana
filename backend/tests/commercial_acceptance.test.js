@@ -102,7 +102,7 @@ beforeAll(async () => {
   expect(custReg.status).toBe(201);
   customerToken = custReg.body.token;
   customerId = custReg.body._id;
-  await User.findByIdAndUpdate(customerId, { khataApproved: true, khataCreditLimitPaise: 200000 });
+  await User.findByIdAndUpdate(customerId, { isPhoneVerified: true, khataApproved: true, khataCreditLimitPaise: 200000 });
 });
 
 afterAll(async () => {
@@ -221,7 +221,7 @@ describe('Khushi Kirana — 18 Commercial Acceptance Scenarios', () => {
       .send({
         fulfillmentType: 'pickup',
         paymentMethod: 'pay_at_store',
-        orderItems: [{ product: productA._id, quantity: 1 }]
+        orderItems: [{ product: productA._id, quantity: 2 }]
       });
     expect(pickupOrder.status).toBe(201);
     const otp = pickupOrder.body.pickupDetails.pickupOtp;

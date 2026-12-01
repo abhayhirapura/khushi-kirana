@@ -29,6 +29,20 @@ services:
         value: deterministic
       - key: OTP_PROVIDER
         value: disabled
+      - key: EMAIL_PROVIDER
+        value: brevo
+      - key: BREVO_API_KEY
+        sync: false
+      - key: EMAIL_FROM
+        sync: false
+      - key: GOOGLE_WEB_CLIENT_ID
+        sync: false
+      - key: GOOGLE_ANDROID_CLIENT_ID
+        sync: false
+      - key: TURNSTILE_SITE_KEY
+        sync: false
+      - key: TURNSTILE_SECRET_KEY
+        sync: false
       - key: CLOUDINARY_URL
         sync: false
       - key: BACKUP_ENCRYPTION_KEY
