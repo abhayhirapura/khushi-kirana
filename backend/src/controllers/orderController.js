@@ -6,7 +6,8 @@ import {
   calculateLineTax,
   isValidFulfillmentTransition,
   isStoreAddressConfigured,
-  buildStoreMapsUrl
+  buildStoreMapsUrl,
+  formatStoreAddress
 } from '@khushi/shared';
 import Order from '../models/Order.js';
 import Product from '../models/Product.js';
@@ -27,7 +28,9 @@ export const getPublicStoreConfig = async (_req, res) => {
   const address = settings.address?.toObject?.() ?? settings.address ?? {};
   res.json({
     storeName: settings.storeName,
+    storeNameHi: settings.storeNameHi || 'खुशी किराना',
     ownerName: settings.ownerName || '',
+    ownerNameHi: settings.ownerNameHi || '',
     taglineHi: settings.taglineHi,
     taglineEn: settings.taglineEn,
     phone: settings.phone || '+91 9329341756',
@@ -35,7 +38,7 @@ export const getPublicStoreConfig = async (_req, res) => {
     customerSupportPhone: settings.customerSupportPhone || settings.phone || '+91 9329341756',
     address,
     addressConfigured: isStoreAddressConfigured(address),
-    mapsUrl: buildStoreMapsUrl(address),
+    mapsUrl: buildStoreMapsUrl({ ...address, storeName: settings.storeName }),
     openingHours: settings.openingHours,
     isTemporarilyPaused: settings.isTemporarilyPaused,
     pauseReason: settings.pauseReason,
@@ -611,16 +614,22 @@ export const getOrderInvoice = async (req, res) => {
     return res.status(403).json({ message: 'Access denied' });
   }
   const settings = await StoreSettings.getSingleton();
+  const formattedAddr = formatStoreAddress(settings.address);
   const payload = {
     invoiceNumber: `INV-${order.orderNumber}`,
     store: {
       name: settings.storeName,
+      nameHi: settings.storeNameHi || 'खुशी किराना',
+      ownerName: settings.ownerName || '',
       address: settings.address,
+      formattedAddress: formattedAddr,
       phone: settings.phone,
+      whatsappNumber: settings.whatsappNumber,
       gstin: settings.gstin || 'UNREGISTERED'
     },
     customer: order.customer || order.guestContact,
     order: Order.toCustomerDTO(order),
+    receiptFooterNote: settings.setupWizard?.receiptFooterNote || 'Thank you for shopping at Khushi Kirana!',
     generatedAt: new Date().toISOString()
   };
 
@@ -629,7 +638,7 @@ export const getOrderInvoice = async (req, res) => {
       .map((it) => `<tr><td>${it.name} (${it.variantLabel})</td><td style="text-align:center">${it.quantity}</td><td style="text-align:right">₹${(it.unitPricePaise / 100).toFixed(2)}</td><td style="text-align:right">₹${(it.lineTotalPaise / 100).toFixed(2)}</td></tr>`)
       .join('');
     res.setHeader('Content-Type', 'text/html; charset=utf-8');
-    return res.send(`<!doctype html><html><head><meta charset="utf-8"><title>${payload.invoiceNumber}</title><style>body{font-family:sans-serif;max-width:720px;margin:2rem auto;padding:1rem;color:#111}table{width:100%;border-collapse:collapse;margin:1rem 0}th,td{border-bottom:1px solid #ddd;padding:8px;font-size:14px}th{background:#f3f4f6;text-align:left}</style></head><body><h2>${settings.storeName} — Retail Invoice</h2><p><strong>Invoice:</strong> ${payload.invoiceNumber} | <strong>Order:</strong> ${order.orderNumber}<br><strong>Date:</strong> ${new Date(order.createdAt).toLocaleString()}<br><strong>Store:</strong> ${settings.address?.street}, ${settings.address?.city} (${settings.phone})</p><table><thead><tr><th>Item</th><th style="text-align:center">Qty</th><th style="text-align:right">Rate</th><th style="text-align:right">Amount</th></tr></thead><tbody>${rowsHtml}</tbody></table><h3 style="text-align:right">Total Payable: ₹${((order.pricing?.totalPayablePaise || 0) / 100).toFixed(2)}</h3><p style="font-size:12px;color:#555">Fulfillment: ${order.fulfillmentType.toUpperCase()} | Payment: ${order.paymentStatus.toUpperCase()} (${order.paymentMethod})</p></body></html>`);
+    return res.send(`<!doctype html><html><head><meta charset="utf-8"><title>${payload.invoiceNumber}</title><style>body{font-family:sans-serif;max-width:720px;margin:2rem auto;padding:1rem;color:#111}table{width:100%;border-collapse:collapse;margin:1rem 0}th,td{border-bottom:1px solid #ddd;padding:8px;font-size:14px}th{background:#f3f4f6;text-align:left}</style></head><body><h2>${settings.storeName} (${settings.storeNameHi || 'खुशी किराना'}) — Retail Invoice</h2><p><strong>Invoice:</strong> ${payload.invoiceNumber} | <strong>Order:</strong> ${order.orderNumber}<br><strong>Date:</strong> ${new Date(order.createdAt).toLocaleString()}<br><strong>Proprietor:</strong> ${settings.ownerName || ''}<br><strong>Store:</strong> ${formattedAddr || settings.address?.street || ''} (${settings.phone})${settings.gstin ? `<br><strong>GSTIN:</strong> ${settings.gstin}` : ''}</p><table><thead><tr><th>Item</th><th style="text-align:center">Qty</th><th style="text-align:right">Rate</th><th style="text-align:right">Amount</th></tr></thead><tbody>${rowsHtml}</tbody></table><h3 style="text-align:right">Total Payable: ₹${((order.pricing?.totalPayablePaise || 0) / 100).toFixed(2)}</h3><p style="font-size:12px;color:#555">Fulfillment: ${order.fulfillmentType.toUpperCase()} | Payment: ${order.paymentStatus.toUpperCase()} (${order.paymentMethod})</p><p style="font-size:12px;color:#15803d;font-weight:bold">${payload.receiptFooterNote}</p></body></html>`);
   }
 
   res.json(payload);

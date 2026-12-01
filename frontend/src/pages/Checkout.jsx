@@ -344,7 +344,9 @@ const Checkout = () => {
                 <Store className="w-6 h-6 text-emerald-600 shrink-0 mt-0.5" />
                 <div>
                   <div className="font-black text-sm">{strings.pickupFromShop}</div>
-                  <div className="text-xs text-slate-600 mt-0.5">No waiting • Pack ready at Heerapura store</div>
+                  <div className="text-xs text-slate-600 mt-0.5">
+                    No waiting • Pack ready at {storeConfig?.address?.villageOrTown || storeConfig?.storeName || 'store'} (~{storeConfig?.pickupConfig?.expressMinutes || 20} mins)
+                  </div>
                 </div>
               </button>
 

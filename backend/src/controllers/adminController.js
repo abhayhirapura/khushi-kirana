@@ -91,7 +91,7 @@ export const updateStoreSettings = async (req, res) => {
   const settings = await StoreSettings.getSingleton();
   const prev = settings.toObject();
   const updatable = [
-    'storeName', 'ownerName', 'phone', 'whatsappNumber', 'customerSupportPhone',
+    'storeName', 'storeNameHi', 'ownerName', 'ownerNameHi', 'phone', 'whatsappNumber', 'customerSupportPhone',
     'email', 'gstin', 'address', 'openingHours', 'holidays', 'isTemporarilyPaused',
     'pauseReason', 'pickupConfig', 'deliveryConfig', 'autoPilotConfig', 'aiUsageConfig',
     'inventoryMode', 'setupWizard', 'loyaltyConfig', 'apkDownloadUrl'
@@ -116,6 +116,18 @@ export const updateStoreSettings = async (req, res) => {
       } else {
         settings[key] = req.body[key];
       }
+    }
+  }
+  // Clear stale Hindi address override when primary address changes unless addressHi was updated too
+  if (req.body.address) {
+    const coreChanged = ['street', 'villageOrTown', 'district', 'state', 'pincode'].some(
+      (k) => req.body.address[k] !== undefined && String(req.body.address[k] || '') !== String(prev.address?.[k] || '')
+    );
+    const hindiChanged =
+      req.body.address.addressHi !== undefined &&
+      String(req.body.address.addressHi || '') !== String(prev.address?.addressHi || '');
+    if (coreChanged && !hindiChanged) {
+      settings.address.addressHi = '';
     }
   }
   await settings.save();

@@ -17,7 +17,7 @@ import {
 
 const OrderTracking = () => {
   const { id } = useParams();
-  const { strings, storeConfig, speakText } = useStore();
+  const { strings, storeConfig, speakText, lang } = useStore();
   const [order, setOrder] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
@@ -240,11 +240,11 @@ const OrderTracking = () => {
                 </p>
               )}
               <p className="text-xs text-slate-600">
-                {storeConfig?.storeName || 'Khushi Kirana'} •{' '}
+                {lang === 'hi' && storeConfig?.storeNameHi ? storeConfig.storeNameHi : (storeConfig?.storeName || 'Khushi Kirana')} •{' '}
                 {isStoreAddressConfigured(storeConfig?.address)
-                  ? formatStoreAddress(storeConfig?.address)
+                  ? (lang === 'hi' && storeConfig?.address?.addressHi ? storeConfig.address.addressHi : formatStoreAddress(storeConfig?.address))
                   : strings.addressNotConfiguredNotice}{' '}
-                ({storeConfig?.openingHours?.openTime || '07:00'} - {storeConfig?.openingHours?.closeTime || '21:30'})
+                ({storeConfig?.openingHours?.openTime || '07:00'} - {storeConfig?.openingHours?.closeTime || '21:30'} • Prep ~{storeConfig?.pickupConfig?.expressMinutes || 20} mins)
               </p>
               {(storeConfig?.mapsUrl || buildStoreMapsUrl(storeConfig?.address)) && (
                 <a

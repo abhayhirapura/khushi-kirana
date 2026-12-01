@@ -24,6 +24,17 @@ async function importData() {
     const totalVariants = seededProducts.reduce((sum, p) => sum + (p.variants?.length || 1), 0);
 
     const store = await StoreSettings.getSingleton();
+    const hasDummyStore =
+      !store.address?.pincode ||
+      store.address?.pincode === '302021' ||
+      /heerapura|jaipur/i.test(`${store.address?.street || ''} ${store.address?.city || ''} ${store.ownerName || ''}`);
+
+    store.storeName = 'Khushi Kirana';
+    store.storeNameHi = 'खुशी किराना';
+    if (!store.ownerName || hasDummyStore) {
+      store.ownerName = 'Anil Singh (Annu Heerapura)';
+      store.ownerNameHi = 'अनिल सिंह (अन्नू हीरापुरा)';
+    }
     if (!store.phone || /9876543210|98765 43210/.test(store.phone)) {
       store.phone = '+91 9329341756';
     }
@@ -32,6 +43,38 @@ async function importData() {
     }
     if (!store.customerSupportPhone || /9876543210|98765 43210/.test(store.customerSupportPhone)) {
       store.customerSupportPhone = '+91 9329341756';
+    }
+    if (hasDummyStore) {
+      store.address = {
+        street: 'Bhikampura Road, Opposite SBI Bank, Lahar',
+        villageOrTown: 'Lahar',
+        city: 'Lahar',
+        district: 'Bhind',
+        state: 'Madhya Pradesh',
+        pincode: '477445',
+        country: 'India',
+        landmark: 'Opposite State Bank of India',
+        addressHi: 'भीकमपुरा रोड, भारतीय स्टेट बैंक के सामने, लहार, जिला भिंड, मध्य प्रदेश – 477445',
+        googleMapsUrl: ''
+      };
+      store.openingHours = {
+        openTime: '07:00',
+        closeTime: '21:30',
+        weeklyHoliday: '',
+        weeklyOffDay: ''
+      };
+      store.pickupConfig = {
+        ...(store.pickupConfig?.toObject?.() ?? store.pickupConfig ?? {}),
+        enabled: true,
+        expressMinutes: 20,
+        instructions: 'भीकमपुरा रोड, भारतीय स्टेट बैंक के सामने, लहार — दुकान पर अपना Pickup OTP या QR कोड दिखाएं और पैक किया हुआ सामान तुरंत लें।'
+      };
+      store.deliveryConfig = {
+        ...(store.deliveryConfig?.toObject?.() ?? store.deliveryConfig ?? {}),
+        enabled: false,
+        paused: false,
+        serviceablePincodes: ['477445']
+      };
     }
     await store.save();
 
@@ -80,7 +123,7 @@ async function importData() {
       const ownerExists = await User.findOne({ role: 'owner' });
       if (!ownerExists) {
         await User.create({
-          name: 'Annu Rajawat (Owner)',
+          name: 'Anil Singh (Annu Heerapura)',
           email: process.env.DEMO_OWNER_EMAIL || 'owner@khushikirana.local',
           phone: '9329341756',
           password: process.env.DEMO_OWNER_PASSWORD || 'KhushiOwner#2026!',
@@ -103,16 +146,16 @@ async function importData() {
             label: 'Home',
             recipientName: 'Ramesh Kumar',
             phone: '9999988888',
-            village: 'Heerapura',
-            mohalla: 'Main Chowk',
-            street: 'Near Hanuman Mandir',
-            landmark: 'Ajmer Road',
-            postOffice: 'Heerapura',
-            tehsil: 'Jaipur',
-            city: 'Jaipur',
-            district: 'Jaipur',
-            state: 'Rajasthan',
-            zipCode: '302021',
+            village: 'Lahar',
+            mohalla: 'Bhikampura Road',
+            street: 'Near Bus Stand',
+            landmark: 'Opposite SBI Bank',
+            postOffice: 'Lahar',
+            tehsil: 'Lahar',
+            city: 'Lahar',
+            district: 'Bhind',
+            state: 'Madhya Pradesh',
+            zipCode: '477445',
             locationSource: 'manual',
             isDefault: true
           }]

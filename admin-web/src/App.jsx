@@ -300,7 +300,7 @@ export default function App() {
         {activeTab === 'orders' && <OrdersPanel orders={orders} onRefresh={refreshAll} />}
         {activeTab === 'products' && <ProductsInventoryPanel products={products} inventoryAnalytics={inventoryAnalytics} onRefresh={refreshAll} />}
         {activeTab === 'scanner' && <InvoiceScannerPanel invoices={invoices} onRefresh={refreshAll} />}
-        {activeTab === 'pos' && <PosPanel products={products} onSaleCompleted={refreshAll} />}
+        {activeTab === 'pos' && <PosPanel products={products} settings={stats?.storeSettings} onSaleCompleted={refreshAll} />}
         {activeTab === 'khata' && <KhataPanel accounts={khataAccounts} onRefresh={refreshAll} />}
         {activeTab === 'crm' && <CrmPanel customers={customers} onRefresh={refreshAll} />}
         {activeTab === 'accounting' && <AccountingAndPricingPanel report={accountingReport} priceHistory={priceHistory} onRefresh={refreshAll} />}

@@ -8,7 +8,7 @@ const supplierSchema = new mongoose.Schema({
   email: { type: String, trim: true, lowercase: true },
   gstin: { type: String, trim: true },
   address: { type: String, trim: true, default: '' },
-  city: { type: String, trim: true, default: 'Jaipur' },
+  city: { type: String, trim: true, default: '' },
   categoriesSupplied: [{ type: String }],
   outstandingBalancePaise: { type: Number, default: 0 },
   reliabilityScore: { type: Number, default: 4.5, min: 1, max: 5 },

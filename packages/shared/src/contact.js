@@ -41,12 +41,14 @@ export function buildStoreMapsUrl(address = {}) {
     return `https://www.google.com/maps/search/?api=1&query=${address.latitude},${address.longitude}`;
   }
   const parts = [
+    address?.storeName,
     address?.street,
     address?.villageOrTown,
     address?.landmark,
     address?.district,
     address?.state,
-    address?.pincode
+    address?.pincode,
+    address?.country
   ].filter(Boolean);
   if (parts.length === 0) return '';
   return `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(parts.join(', '))}`;
@@ -55,11 +57,16 @@ export function buildStoreMapsUrl(address = {}) {
 export function formatStoreAddress(address = {}) {
   const parts = [
     address?.street,
-    address?.landmark ? `Near ${address.landmark}` : '',
-    address?.villageOrTown,
+    address?.landmark && !String(address?.street || '').toLowerCase().includes(String(address.landmark).toLowerCase())
+      ? address.landmark
+      : '',
+    address?.villageOrTown && !String(address?.street || '').toLowerCase().includes(String(address.villageOrTown).toLowerCase())
+      ? address.villageOrTown
+      : '',
     address?.district,
     address?.state,
-    address?.pincode
+    address?.pincode,
+    address?.country
   ].filter(Boolean);
   return parts.join(', ');
 }

@@ -11,15 +11,17 @@ import {
 import { useStore } from '../context/StoreContext.jsx';
 
 const Footer = () => {
-  const { storeConfig, strings } = useStore();
+  const { storeConfig, strings, lang } = useStore();
   const apkUrl = storeConfig?.apkDownloadUrl;
   const displayPhone = storeConfig?.phone || BUSINESS_CONTACT.phone;
   const supportPhone = storeConfig?.customerSupportPhone || displayPhone;
   const addressConfigured = Boolean(storeConfig?.addressConfigured ?? isStoreAddressConfigured(storeConfig?.address));
   const formattedAddress = addressConfigured
-    ? formatStoreAddress(storeConfig?.address)
+    ? (lang === 'hi' && storeConfig?.address?.addressHi ? storeConfig.address.addressHi : formatStoreAddress(storeConfig?.address))
     : strings.addressNotConfiguredNotice;
-  const mapsUrl = storeConfig?.mapsUrl || buildStoreMapsUrl(storeConfig?.address);
+  const displayStoreName = lang === 'hi' && storeConfig?.storeNameHi ? storeConfig.storeNameHi : (storeConfig?.storeName || strings.brandName);
+  const displayOwnerName = lang === 'hi' && storeConfig?.ownerNameHi ? storeConfig.ownerNameHi : storeConfig?.ownerName;
+  const mapsUrl = storeConfig?.mapsUrl || buildStoreMapsUrl({ ...(storeConfig?.address || {}), storeName: storeConfig?.storeName });
   const whatsappUrl = buildWhatsAppUrl(
     storeConfig?.whatsappNumber || BUSINESS_CONTACT.whatsappNumber,
     `Namaste ${storeConfig?.storeName || 'Khushi Kirana'}, mujhe kirana order aur store ki jaankari chahiye.`
@@ -29,10 +31,10 @@ const Footer = () => {
     <footer className="bg-emerald-950 text-emerald-100 border-t-4 border-emerald-600 mt-16">
       <div className="max-w-7xl mx-auto px-4 py-10 sm:px-6 lg:px-8 grid grid-cols-1 md:grid-cols-3 gap-8">
         <div>
-          <h3 className="text-2xl font-black text-white">{storeConfig?.storeName || strings.brandName}</h3>
+          <h3 className="text-2xl font-black text-white">{displayStoreName}</h3>
           <p className="mt-2 text-sm font-bold text-emerald-300">{strings.tagline}</p>
-          {storeConfig?.ownerName && (
-            <p className="mt-1 text-xs font-bold text-emerald-200">Owner: {storeConfig.ownerName}</p>
+          {displayOwnerName && (
+            <p className="mt-1 text-xs font-bold text-emerald-200">{lang === 'hi' ? 'मालिक' : 'Owner'}: {displayOwnerName}</p>
           )}
           <p className="mt-2 text-xs text-emerald-200/80">
             100% pure kirana grains, pulses, cooking oils, spices, packaged snacks, pooja and household essentials.
@@ -107,7 +109,7 @@ const Footer = () => {
             </p>
           )}
           <p className="mt-4 text-xs text-emerald-300/80">
-            Owned & Operated by {storeConfig?.ownerName || 'Annu Rajawat Heerapura'}
+            {displayOwnerName ? `Owned & Operated by ${displayOwnerName}` : displayStoreName}
           </p>
         </div>
       </div>

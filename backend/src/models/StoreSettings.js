@@ -3,7 +3,9 @@ import mongoose from 'mongoose';
 const storeSettingsSchema = new mongoose.Schema({
   key: { type: String, default: 'default', unique: true },
   storeName: { type: String, default: 'Khushi Kirana' },
+  storeNameHi: { type: String, default: 'खुशी किराना' },
   ownerName: { type: String, default: '' },
+  ownerNameHi: { type: String, default: '' },
   taglineHi: { type: String, default: 'घर से ऑर्डर करें, दुकान से तुरंत सामान लें।' },
   taglineEn: { type: String, default: 'Order Online. Pick Up. No Waiting.' },
   phone: { type: String, default: '+91 9329341756' },
@@ -14,10 +16,13 @@ const storeSettingsSchema = new mongoose.Schema({
   address: {
     street: { type: String, default: '' },
     villageOrTown: { type: String, default: '' },
+    city: { type: String, default: '' },
     district: { type: String, default: '' },
     state: { type: String, default: '' },
     pincode: { type: String, default: '' },
+    country: { type: String, default: 'India' },
     landmark: { type: String, default: '' },
+    addressHi: { type: String, default: '' },
     googleMapsUrl: { type: String, default: '' },
     latitude: { type: Number },
     longitude: { type: Number }

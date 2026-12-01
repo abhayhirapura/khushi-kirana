@@ -163,8 +163,15 @@ export default function AccountScreen() {
           </TouchableOpacity>
         </View>
         <Text style={styles.userSub}>
-          {addressConfigured ? formatStoreAddress(storeConfig?.address) : strings.addressNotConfiguredNotice}
+          {addressConfigured
+            ? (lang === 'hi' && storeConfig?.address?.addressHi ? storeConfig.address.addressHi : formatStoreAddress(storeConfig?.address))
+            : strings.addressNotConfiguredNotice}
         </Text>
+        {storeConfig?.ownerName ? (
+          <Text style={styles.userSub}>
+            Owner: {lang === 'hi' && storeConfig?.ownerNameHi ? storeConfig.ownerNameHi : storeConfig.ownerName}
+          </Text>
+        ) : null}
         <Text style={styles.userSub}>
           Timings: {storeConfig?.openingHours?.openTime || '07:00'} - {storeConfig?.openingHours?.closeTime || '21:30'}
           {storeConfig?.openingHours?.weeklyHoliday ? ` • Weekly Off: ${storeConfig.openingHours.weeklyHoliday}` : ''}

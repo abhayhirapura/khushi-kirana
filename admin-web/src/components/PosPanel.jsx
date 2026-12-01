@@ -1,10 +1,11 @@
 import React, { useState, useEffect } from 'react';
 import AdminAPI from '../api.js';
 import { Receipt, WifiOff, RefreshCw, Printer, Trash2 } from 'lucide-react';
+import { formatStoreAddress } from '@khushi/shared';
 
 const OFFLINE_POS_KEY = 'kk_offline_pos_queue';
 
-export default function PosPanel({ products, onSaleCompleted }) {
+export default function PosPanel({ products, settings, onSaleCompleted }) {
   const [search, setSearch] = useState('');
   const [billItems, setBillItems] = useState([]);
   const [customerPhone, setCustomerPhone] = useState('');
@@ -225,9 +226,17 @@ export default function PosPanel({ products, onSaleCompleted }) {
 
         {lastReceipt && (
           <div className="p-3 rounded-xl border border-dashed border-slate-400 font-mono text-xs space-y-1">
-            <div className="font-bold text-center">KHUSHI KIRANA RECEIPT</div>
+            <div className="font-bold text-center">{(settings?.storeName || 'KHUSHI KIRANA').toUpperCase()} RECEIPT</div>
+            {formatStoreAddress(settings?.address) && (
+              <div className="text-center text-[10px]">{formatStoreAddress(settings?.address)}</div>
+            )}
+            {settings?.phone && <div className="text-center text-[10px]">Ph: {settings.phone}</div>}
+            {settings?.gstin && <div className="text-center text-[10px]">GSTIN: {settings.gstin}</div>}
             <div>Bill: {lastReceipt.orderNumber}</div>
             <div>Total: ₹{((lastReceipt.pricing?.totalPayablePaise || 0) / 100).toFixed(2)} ({lastReceipt.paymentMethod})</div>
+            {settings?.setupWizard?.receiptFooterNote && (
+              <div className="text-center text-[10px] pt-1">{settings.setupWizard.receiptFooterNote}</div>
+            )}
             <button type="button" onClick={() => window.print()} className="mt-2 w-full py-1.5 rounded bg-slate-900 text-white font-sans font-bold flex items-center justify-center gap-1">
               <Printer className="w-3.5 h-3.5" /> Print Thermal Receipt
             </button>

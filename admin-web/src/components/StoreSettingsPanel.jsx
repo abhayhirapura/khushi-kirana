@@ -11,7 +11,9 @@ import { Store, AlertTriangle, CheckCircle2, MapPin, Navigation, Phone, Clock } 
 export default function StoreSettingsPanel({ settings, aiStatus, onRefresh }) {
   const [form, setForm] = useState({
     storeName: 'Khushi Kirana',
+    storeNameHi: 'खुशी किराना',
     ownerName: '',
+    ownerNameHi: '',
     phone: BUSINESS_CONTACT.phone,
     whatsappNumber: BUSINESS_CONTACT.whatsappNumber,
     customerSupportPhone: BUSINESS_CONTACT.customerSupportPhone,
@@ -20,11 +22,14 @@ export default function StoreSettingsPanel({ settings, aiStatus, onRefresh }) {
     district: '',
     state: '',
     pincode: '',
+    country: 'India',
     landmark: '',
+    addressHi: '',
     googleMapsUrl: '',
     openTime: '07:00',
     closeTime: '21:30',
     weeklyHoliday: '',
+    expressMinutes: '20',
     pickupInstructions: ''
   });
   const [saving, setSaving] = useState(false);
@@ -35,7 +40,9 @@ export default function StoreSettingsPanel({ settings, aiStatus, onRefresh }) {
     if (!settings) return;
     setForm({
       storeName: settings.storeName || 'Khushi Kirana',
+      storeNameHi: settings.storeNameHi || 'खुशी किराना',
       ownerName: settings.ownerName || '',
+      ownerNameHi: settings.ownerNameHi || '',
       phone: settings.phone || BUSINESS_CONTACT.phone,
       whatsappNumber: settings.whatsappNumber || BUSINESS_CONTACT.whatsappNumber,
       customerSupportPhone: settings.customerSupportPhone || settings.phone || BUSINESS_CONTACT.customerSupportPhone,
@@ -44,21 +51,26 @@ export default function StoreSettingsPanel({ settings, aiStatus, onRefresh }) {
       district: settings.address?.district || '',
       state: settings.address?.state || '',
       pincode: settings.address?.pincode || '',
+      country: settings.address?.country || 'India',
       landmark: settings.address?.landmark || '',
+      addressHi: settings.address?.addressHi || '',
       googleMapsUrl: settings.address?.googleMapsUrl || '',
       openTime: settings.openingHours?.openTime || '07:00',
       closeTime: settings.openingHours?.closeTime || '21:30',
       weeklyHoliday: settings.openingHours?.weeklyHoliday || '',
+      expressMinutes: String(settings.pickupConfig?.expressMinutes || 20),
       pickupInstructions: settings.pickupConfig?.instructions || ''
     });
   }, [settings]);
 
   const currentAddressObj = {
+    storeName: form.storeName,
     street: form.street,
     villageOrTown: form.villageOrTown,
     district: form.district,
     state: form.state,
     pincode: form.pincode,
+    country: form.country,
     landmark: form.landmark,
     googleMapsUrl: form.googleMapsUrl
   };
@@ -69,8 +81,7 @@ export default function StoreSettingsPanel({ settings, aiStatus, onRefresh }) {
     !form.district.trim() && 'District',
     !form.state.trim() && 'State',
     !form.pincode.trim() && 'PIN Code',
-    !form.landmark.trim() && 'Nearby Landmark',
-    !form.googleMapsUrl.trim() && 'Google Maps URL'
+    !form.landmark.trim() && 'Nearby Landmark'
   ].filter(Boolean);
 
   const mapsPreviewUrl = buildStoreMapsUrl(currentAddressObj);
@@ -83,7 +94,9 @@ export default function StoreSettingsPanel({ settings, aiStatus, onRefresh }) {
     try {
       await AdminAPI.put('/admin/settings', {
         storeName: form.storeName,
+        storeNameHi: form.storeNameHi,
         ownerName: form.ownerName,
+        ownerNameHi: form.ownerNameHi,
         phone: form.phone,
         whatsappNumber: form.whatsappNumber,
         customerSupportPhone: form.customerSupportPhone,
@@ -94,7 +107,9 @@ export default function StoreSettingsPanel({ settings, aiStatus, onRefresh }) {
           district: form.district,
           state: form.state,
           pincode: form.pincode,
+          country: form.country || 'India',
           landmark: form.landmark,
+          addressHi: form.addressHi,
           googleMapsUrl: form.googleMapsUrl
         },
         openingHours: {
@@ -104,6 +119,7 @@ export default function StoreSettingsPanel({ settings, aiStatus, onRefresh }) {
         },
         pickupConfig: {
           ...(settings?.pickupConfig || {}),
+          expressMinutes: Math.max(5, Number(form.expressMinutes) || 20),
           instructions: form.pickupInstructions
         }
       });
@@ -191,6 +207,26 @@ export default function StoreSettingsPanel({ settings, aiStatus, onRefresh }) {
                 placeholder="Shopkeeper / Owner Name"
                 value={form.ownerName}
                 onChange={(e) => setForm({ ...form, ownerName: e.target.value })}
+                className="w-full min-h-[44px] px-3 rounded-xl border bg-white"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-bold mb-1">दुकान का नाम (Hindi)</label>
+              <input
+                type="text"
+                placeholder="खुशी किराना"
+                value={form.storeNameHi}
+                onChange={(e) => setForm({ ...form, storeNameHi: e.target.value })}
+                className="w-full min-h-[44px] px-3 rounded-xl border bg-white"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-bold mb-1">मालिक का नाम (Hindi)</label>
+              <input
+                type="text"
+                placeholder="अनिल सिंह (अन्नू हीरापुरा)"
+                value={form.ownerNameHi}
+                onChange={(e) => setForm({ ...form, ownerNameHi: e.target.value })}
                 className="w-full min-h-[44px] px-3 rounded-xl border bg-white"
               />
             </div>
@@ -290,6 +326,25 @@ export default function StoreSettingsPanel({ settings, aiStatus, onRefresh }) {
                 placeholder="Near Temple / Stand / Chowk"
                 value={form.landmark}
                 onChange={(e) => setForm({ ...form, landmark: e.target.value })}
+                className="w-full min-h-[44px] px-3 rounded-xl border bg-white"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-bold mb-1">Country</label>
+              <input
+                type="text"
+                value={form.country}
+                onChange={(e) => setForm({ ...form, country: e.target.value })}
+                className="w-full min-h-[44px] px-3 rounded-xl border bg-white"
+              />
+            </div>
+            <div className="sm:col-span-2 lg:col-span-3">
+              <label className="block text-xs font-bold mb-1">पूरा पता (Hindi Address)</label>
+              <input
+                type="text"
+                placeholder="भीकमपुरा रोड, भारतीय स्टेट बैंक के सामने, लहार..."
+                value={form.addressHi}
+                onChange={(e) => setForm({ ...form, addressHi: e.target.value })}
                 className="w-full min-h-[44px] px-3 rounded-xl border bg-white"
               />
             </div>
