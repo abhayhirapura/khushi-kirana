@@ -5,7 +5,8 @@ import { sanitizeMongoPayload } from '../utils/sanitize.js';
 
 export const securityHeaders = helmet({
   contentSecurityPolicy: false,
-  crossOriginResourcePolicy: { policy: 'cross-origin' }
+  crossOriginResourcePolicy: { policy: 'cross-origin' },
+  hsts: config.nodeEnv === 'production' ? undefined : false
 });
 
 export function noSqlSanitizer(req, _res, next) {

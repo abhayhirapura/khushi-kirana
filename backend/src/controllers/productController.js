@@ -371,11 +371,15 @@ export const adminCreateProduct = async (req, res) => {
 
     const category = body.category || autoCat.category;
     const subcategory = body.subcategory || autoCat.subcategory;
-    const baseUnit = body.baseUnit || autoCat.baseUnit || 'unit';
+    const stockUnitConv =
+      body.stockQty !== undefined && body.stockUnit
+        ? toBaseUnitQuantity(body.stockQty, body.stockUnit)
+        : null;
+    const baseUnit = body.baseUnit || stockUnitConv?.baseUnit || autoCat.baseUnit || 'unit';
 
     let baseInventoryQty = Number(body.baseInventoryQty ?? 0);
-    if (body.stockQty !== undefined && body.stockUnit) {
-      baseInventoryQty = toBaseUnitQuantity(body.stockQty, body.stockUnit).baseQty;
+    if (stockUnitConv) {
+      baseInventoryQty = stockUnitConv.baseQty;
     } else if (body.stock !== undefined && !body.baseInventoryQty) {
       baseInventoryQty = Number(body.stock);
     }
@@ -444,6 +448,13 @@ export const adminCreateProduct = async (req, res) => {
       req
     });
 
+    emitRealtimeEvent('storefront', 'product:updated', {
+      productId: product._id,
+      sellingPricePaise: product.sellingPricePaise,
+      baseInventoryQty: product.baseInventoryQty,
+      isPublished: product.isPublished
+    });
+
     res.status(201).json(product);
   } catch (error) {
     res.status(400).json({ message: error.message });
@@ -472,8 +483,30 @@ export const adminUpdateProduct = async (req, res) => {
       if (req.body[f] !== undefined) product[f] = req.body[f];
     }
 
-    if (req.body.sellingPricePaise !== undefined && req.body.sellingPricePaise !== prevSnapshot.sellingPricePaise) {
-      product.sellingPricePaise = Number(req.body.sellingPricePaise);
+    if (req.body.mrpPaise === undefined && req.body.mrp !== undefined) {
+      product.mrpPaise = toPaise(Number(req.body.mrp));
+    }
+
+    if (req.body.baseInventoryQty !== undefined) {
+      product.baseInventoryQty = Math.max(0, Number(req.body.baseInventoryQty));
+    } else if (req.body.stockQty !== undefined) {
+      const { baseQty } = toBaseUnitQuantity(Number(req.body.stockQty), req.body.stockUnit || product.baseUnit);
+      product.baseInventoryQty = Math.max(0, baseQty);
+    }
+
+    const incomingSellingPaise =
+      req.body.sellingPricePaise !== undefined
+        ? Number(req.body.sellingPricePaise)
+        : req.body.price !== undefined
+          ? toPaise(Number(req.body.price))
+          : undefined;
+
+    if (incomingSellingPaise !== undefined && incomingSellingPaise !== prevSnapshot.sellingPricePaise) {
+      product.sellingPricePaise = incomingSellingPaise;
+      if (!req.body.variants && Array.isArray(product.variants) && product.variants.length === 1) {
+        product.variants[0].sellingPricePaise = incomingSellingPaise;
+        product.variants[0].mrpPaise = Math.max(product.mrpPaise || incomingSellingPaise, incomingSellingPaise);
+      }
       await PriceHistory.create({
         product: product._id,
         previousPurchaseCostPaise: prevSnapshot.purchaseCostPaise,
@@ -486,15 +519,25 @@ export const adminUpdateProduct = async (req, res) => {
       });
     }
 
-    if (req.body.purchaseCostPaise !== undefined && req.body.autoReprice) {
-      await product.save();
-      const priced = await evaluateAndApplyPricing({
-        productId: product._id,
-        newPurchaseCostPaise: Number(req.body.purchaseCostPaise),
-        reason: 'pricing_rule',
-        actorId: req.user._id
-      });
-      return res.json(priced.product);
+    const incomingPurchaseCostPaise =
+      req.body.purchaseCostPaise !== undefined
+        ? Number(req.body.purchaseCostPaise)
+        : req.body.purchaseCost !== undefined
+          ? toPaise(Number(req.body.purchaseCost))
+          : undefined;
+
+    if (incomingPurchaseCostPaise !== undefined) {
+      product.purchaseCostPaise = incomingPurchaseCostPaise;
+      if (req.body.autoReprice) {
+        await product.save();
+        const priced = await evaluateAndApplyPricing({
+          productId: product._id,
+          newPurchaseCostPaise: incomingPurchaseCostPaise,
+          reason: 'pricing_rule',
+          actorId: req.user._id
+        });
+        return res.json(priced.product);
+      }
     }
 
     await product.save();

@@ -97,12 +97,16 @@ const Footer = () => {
         <div>
           <h4 className="text-sm font-black uppercase tracking-wider text-white mb-3">Mobile App</h4>
           {apkUrl ? (
-            <a
-              href={apkUrl}
-              className="inline-flex items-center gap-2 px-4 py-3 rounded-xl bg-white text-emerald-900 font-black text-sm min-h-[48px]"
-            >
-              <Smartphone className="w-5 h-5" /> Download Android App
-            </a>
+            <div className="space-y-2">
+              <a
+                href={apkUrl}
+                download="khushi-kirana-customer.apk"
+                type="application/vnd.android.package-archive"
+                className="inline-flex items-center gap-2 px-4 py-3 rounded-xl bg-white text-emerald-900 font-black text-sm min-h-[48px] hover:bg-emerald-50"
+              >
+                <Smartphone className="w-5 h-5" /> Download Android App (.apk)
+              </a>
+            </div>
           ) : (
             <p className="text-xs text-emerald-200/80 leading-relaxed">
               Android & iOS Expo mobile apps are built in this repository (`mobile-customer/`). Configure `APK_DOWNLOAD_URL` once your signed APK build is hosted.

@@ -15,7 +15,7 @@ import ShopkeeperAPI, { formatApiError } from '../services/api';
 
 export default function InvoiceScannerScreen() {
   const [billText, setBillText] = useState('');
-  const [docType, setDocType] = useState<'kachha_bill' | 'pakka_gst' | 'handwritten'>('kachha_bill');
+  const [docType, setDocType] = useState<'kachha_bill' | 'gst_invoice' | 'handwritten'>('kachha_bill');
   const [invoices, setInvoices] = useState<any[]>([]);
   const [scanningPhoto, setScanningPhoto] = useState(false);
   const [loading, setLoading] = useState(true);
@@ -130,7 +130,7 @@ export default function InvoiceScannerScreen() {
           {(
             [
               ['kachha_bill', 'Kachha Bill'],
-              ['pakka_gst', 'Pakka GST'],
+              ['gst_invoice', 'Pakka GST'],
               ['handwritten', 'Handwritten']
             ] as const
           ).map(([val, lbl]) => (
@@ -179,7 +179,7 @@ export default function InvoiceScannerScreen() {
               <Text style={styles.btnText}>Approve & Update Stock</Text>
             </TouchableOpacity>
           )}
-          {inv.status === 'applied' && (
+          {['applied', 'approved_applied'].includes(inv.status) && (
             <TouchableOpacity onPress={() => rollbackInv(inv._id)} style={[styles.actionBtn, { backgroundColor: '#b45309' }]}>
               <Text style={styles.btnText}>Rollback Applied Bill</Text>
             </TouchableOpacity>

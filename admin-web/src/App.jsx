@@ -134,6 +134,8 @@ export default function App() {
       es = new EventSource(`${apiBase}/events/stream?role=shopkeeper`);
       es.addEventListener('order:new', () => refreshAll());
       es.addEventListener('order:updated', () => refreshAll());
+      es.addEventListener('product:updated', () => refreshAll());
+      es.addEventListener('price:updated', () => refreshAll());
     } catch {
       // ignore SSE failures
     }

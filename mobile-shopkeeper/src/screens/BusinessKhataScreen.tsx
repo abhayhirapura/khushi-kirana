@@ -123,7 +123,8 @@ export default function BusinessKhataScreen({ onLogout }: { onLogout: () => void
     }
     try {
       await ShopkeeperAPI.post(`/admin/khata/${customerId}/repay`, {
-        amountRupees: rupees,
+        amountPaise: Math.round(rupees * 100),
+        method: 'repayment_cash',
         note: 'Shopkeeper mobile repayment'
       });
       setRepayMap((prev) => ({ ...prev, [customerId]: '' }));
@@ -223,11 +224,11 @@ export default function BusinessKhataScreen({ onLogout }: { onLogout: () => void
         <View style={styles.card}>
           <Text style={styles.sectionTitle}>लाभ-हानि रिपोर्ट (Business P&amp;L Report)</Text>
           <Text style={styles.sub}>
-            Gross Revenue: ₹{((report.totalSalesPaise || report.revenuePaise || 0) / 100).toFixed(0)} • Expenses: ₹
-            {((report.totalExpensesPaise || 0) / 100).toFixed(0)}
+            Gross Revenue: ₹{(((report.revenue?.grossRevenuePaise ?? report.totalSalesPaise) || 0) / 100).toFixed(0)} • Expenses: ₹
+            {(((report.profitability?.totalExpensesPaise ?? report.totalExpensesPaise) || 0) / 100).toFixed(0)}
           </Text>
           <Text style={styles.bold}>
-            Net Profit: ₹{((report.netProfitPaise ?? report.grossProfitPaise ?? 0) / 100).toFixed(0)}
+            Net Profit: ₹{(((report.profitability?.netProfitEstimatePaise ?? report.netProfitPaise) ?? 0) / 100).toFixed(0)}
           </Text>
         </View>
       ) : null}

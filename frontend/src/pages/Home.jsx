@@ -26,6 +26,7 @@ const Home = ({ searchQuery, onOpenAssistant }) => {
   const [pagination, setPagination] = useState({ page: 1, totalPages: 1, total: 0 });
   const [page, setPage] = useState(1);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState('');
   const [category, setCategory] = useState('');
   const [subcategory, setSubcategory] = useState('');
   const [sort, setSort] = useState('');
@@ -60,10 +61,12 @@ const Home = ({ searchQuery, onOpenAssistant }) => {
         if (qualityGrade) params.qualityGrade = qualityGrade;
         if (inStockOnly) params.inStockOnly = 'true';
 
+        setLoadError('');
         const { data } = await API.get('/products', { params });
         setProducts(data.items || []);
         setPagination(data.pagination || { page: 1, totalPages: 1, total: 0 });
-      } catch {
+      } catch (err) {
+        setLoadError(err?.response?.data?.message || strings.networkErrorTitle || 'Unable to load products');
         setProducts([]);
       } finally {
         setLoading(false);
@@ -124,6 +127,16 @@ const Home = ({ searchQuery, onOpenAssistant }) => {
                   <Sparkles className="w-4 h-4" />
                   <span>{strings.aiAssistant}</span>
                 </button>
+                {storeConfig?.apkDownloadUrl && (
+                  <a
+                    href={storeConfig.apkDownloadUrl}
+                    download="khushi-kirana-customer.apk"
+                    type="application/vnd.android.package-archive"
+                    className="min-h-[48px] px-5 py-3 rounded-xl bg-amber-300 text-emerald-950 font-black text-sm flex items-center gap-2 hover:bg-amber-200"
+                  >
+                    Download Android App (.apk)
+                  </a>
+                )}
               </div>
             </div>
 
@@ -262,6 +275,17 @@ const Home = ({ searchQuery, onOpenAssistant }) => {
           {[...Array(8)].map((_, idx) => (
             <div key={idx} className="h-80 rounded-2xl bg-white dark:bg-slate-900 border border-emerald-100 animate-pulse" />
           ))}
+        </div>
+      ) : loadError ? (
+        <div className="bg-red-50 dark:bg-slate-900 rounded-2xl p-8 text-center border-2 border-red-200 space-y-3">
+          <p className="text-lg font-bold text-red-700">{loadError}</p>
+          <button
+            type="button"
+            onClick={() => setRefreshTick((t) => t + 1)}
+            className="min-h-[44px] px-6 rounded-xl bg-red-600 text-white font-bold"
+          >
+            {strings.retry || 'Retry'}
+          </button>
         </div>
       ) : products.length === 0 ? (
         <div className="bg-white dark:bg-slate-900 rounded-2xl p-10 text-center border-2 border-dashed border-emerald-200">

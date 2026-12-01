@@ -252,7 +252,7 @@ export default function AccountScreen({ navigation }: any) {
             </Text>
             {khataSummary ? (
               <Text style={{ fontWeight: '800', color: '#15803d', fontSize: 13 }}>
-                Khata Balance: ₹{((khataSummary.balancePaise || 0) / 100).toFixed(2)}
+                Khata Balance: ₹{(((khataSummary.account?.khataBalancePaise ?? khataSummary.balancePaise) || 0) / 100).toFixed(2)}
               </Text>
             ) : null}
             <TouchableOpacity onPress={logout} style={styles.logoutBtn}>

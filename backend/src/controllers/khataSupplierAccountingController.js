@@ -113,8 +113,10 @@ export const listSupplierInvoices = async (req, res) => {
 
 export const scanSupplierInvoice = async (req, res) => {
   try {
+    const rawDocType = req.body.documentType || 'kachha_bill';
+    const normalizedDocType = rawDocType === 'pakka_gst' ? 'gst_invoice' : rawDocType;
     const invoice = await processSupplierDocument({
-      documentType: req.body.documentType || 'kachha_bill',
+      documentType: normalizedDocType,
       rawText: req.body.rawText || '',
       fileBuffer: req.file?.buffer || null,
       fileName: req.file?.originalname || '',

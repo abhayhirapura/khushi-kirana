@@ -27,7 +27,7 @@ export function createApp() {
   app.set('trust proxy', 1);
   app.use(compression({
     filter(req, res) {
-      if (req.path.includes('/events/stream')) return false;
+      if (req.path.includes('/events/stream') || req.path.startsWith('/downloads')) return false;
       return compression.filter(req, res);
     }
   }));
@@ -93,17 +93,34 @@ export function createApp() {
   const uploadsRoot = path.resolve(process.env.UPLOAD_DIR || path.join(__dirname, '../public/uploads'));
   app.use('/images', express.static(path.join(__dirname, '../public/images'), { maxAge: '7d' }));
   app.use('/uploads', express.static(uploadsRoot, { maxAge: '7d' }));
-  app.get('/downloads/khushi-kirana-customer.apk', (_req, res, next) => {
+  app.get('/downloads', (_req, res) => {
+    const customerApkPath = path.resolve(__dirname, '../../artifacts/apk/khushi-kirana-customer.apk');
+    const exists = fs.existsSync(customerApkPath);
+    const mb = exists ? (fs.statSync(customerApkPath).size / (1024 * 1024)).toFixed(1) : '0';
+    res.setHeader('Content-Type', 'text/html; charset=utf-8');
+    res.send(`<!doctype html><html><head><meta name="viewport" content="width=device-width,initial-scale=1"><title>Khushi Kirana Android App</title></head><body style="font-family:sans-serif;max-width:480px;margin:2rem auto;padding:1.25rem;background:#f0fdf4;color:#0f172a"><h1>Khushi Kirana Android App</h1><p>Version 2.0.0 (${mb} MB)</p>${exists ? '<a href="/downloads/khushi-kirana-customer.apk" download="khushi-kirana-customer.apk" style="display:inline-block;padding:14px 20px;background:#15803d;color:#fff;font-weight:800;border-radius:12px;text-decoration:none">Download Customer APK</a>' : '<p>APK build not available yet.</p>'}</body></html>`);
+  });
+
+  app.get('/downloads/khushi-kirana-customer.apk', (req, res, next) => {
     const customerApkPath = path.resolve(__dirname, '../../artifacts/apk/khushi-kirana-customer.apk');
     if (!fs.existsSync(customerApkPath)) return next();
     const stat = fs.statSync(customerApkPath);
+    req.setTimeout?.(0);
+    res.setTimeout?.(0);
+    // Avoid noopen / HSTS / no-store issues in Android OEM DownloadManager & browsers
+    res.removeHeader('X-Download-Options');
     res.setHeader('Content-Type', 'application/vnd.android.package-archive');
-    res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate');
+    res.setHeader('Content-Disposition', 'attachment; filename="khushi-kirana-customer.apk"');
+    res.setHeader('Cache-Control', 'private, no-cache, must-revalidate');
     res.setHeader('Pragma', 'no-cache');
     res.setHeader('Expires', '0');
-    res.setHeader('Surrogate-Control', 'no-store');
+    res.setHeader('Accept-Ranges', 'bytes');
     res.setHeader('X-Build-Timestamp', stat.mtime.toISOString());
-    return res.download(customerApkPath, 'khushi-kirana-customer.apk');
+    return res.sendFile(customerApkPath, {
+      cacheControl: false,
+      lastModified: true,
+      acceptRanges: true
+    });
   });
 
   // Serve customer frontend static assets in production

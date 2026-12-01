@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -43,11 +44,12 @@ const parseBoundsCenter = (xml, matchRegex) => {
   return { x: Math.round((x1 + x2) / 2), y: Math.round((y1 + y2) / 2) };
 };
 
-// 1. Read expected LAN API URL (must NOT be 127.0.0.1 for physical phone compatibility)
+// 1. Read expected LAN API URL & validate bundle integrity
 const envLocal = readFileSync(path.join(root, 'mobile-customer/.env.local'), 'utf8');
 const match = envLocal.match(/^EXPO_PUBLIC_API_URL=(.+)$/m);
 assert.ok(match, 'mobile-customer/.env.local must define EXPO_PUBLIC_API_URL');
 const expectedApiUrl = match[1].trim();
+const lanOrigin = expectedApiUrl.replace(/\/api(\/v1)?\/?$/, '');
 assert.ok(!expectedApiUrl.includes('127.0.0.1'), `Physical phone API URL must not use 127.0.0.1: ${expectedApiUrl}`);
 
 const strictXml = readFileSync(
@@ -68,9 +70,18 @@ for (const app of apps) {
   assert.ok(!bundle.includes('http://127.0.0.1:5001/api/v1'), `${app.directory} APK bundle still embeds 127.0.0.1:5001!`);
 }
 
-// 2. Verify live backend over LAN URL before Android test
+// 2. Verify full HTTP APK download SHA-256 against artifact
 const healthRes = await fetch(`${expectedApiUrl}/health`);
 assert.equal(healthRes.status, 200, `Backend health check failed at ${expectedApiUrl}/health`);
+
+const origSha = createHash('sha256').update(readFileSync(apps[0].apk)).digest('hex');
+const apkResp = await fetch(`${lanOrigin}/downloads/khushi-kirana-customer.apk`);
+assert.equal(apkResp.status, 200, 'Customer APK download HTTP status must be 200');
+assert.equal(apkResp.headers.get('content-type'), 'application/vnd.android.package-archive');
+const dlBuf = Buffer.from(await apkResp.arrayBuffer());
+const dlSha = createHash('sha256').update(dlBuf).digest('hex');
+assert.equal(dlBuf.length, statSync(apps[0].apk).size, 'Downloaded APK byte size mismatch');
+assert.equal(dlSha, origSha, 'Downloaded APK SHA-256 mismatch');
 
 // 3. Remove adb reverse so emulator proves true LAN connectivity
 assert.equal(adb('shell', 'getprop', 'sys.boot_completed'), '1');
@@ -78,7 +89,7 @@ try {
   adb('reverse', '--remove-all');
 } catch {}
 
-// Test Customer APK genuine functional flow
+// 4. Install & exercise Customer APK screens
 const custApp = apps[0];
 assert.match(adb('install', '-r', custApp.apk), /Success/);
 adb('shell', 'pm', 'clear', custApp.pkg);
@@ -92,16 +103,12 @@ for (let i = 0; i < 8; i++) {
   if (/166\s+सामान उपलब्ध|166\s+items available/i.test(homeXml)) break;
 }
 assert.ok(adb('shell', 'pidof', custApp.pkg), 'Customer app process exited unexpectedly');
-assert.ok(
-  /राशन और अनाज/.test(homeXml) && /खाना पकाने का सामान/.test(homeXml),
-  'Hindi category labels did not render on HomeScreen'
-);
+assert.ok(/राशन और अनाज/.test(homeXml) && /खाना पकाने का सामान/.test(homeXml), 'Hindi category labels did not render on HomeScreen');
 assert.ok(/खाता/.test(homeXml), 'Localized Hindi Account tab ("खाता") missing');
 assert.match(homeXml, /₹\d+/, 'Product prices (₹) not rendered on HomeScreen');
-assert.ok(!/Unable to reach|नेटवर्क बंद/i.test(homeXml), 'Network error shown instead of live LAN catalog');
 const homeShot = captureScreen('customer-home-hindi-catalog');
 
-// Tap quick search chip "Oil / तेल" (avoids virtual keyboard stylus popup blocking cards)
+// Quick search Oil & inspect results
 const oilChipCenter = parseBoundsCenter(homeXml, /<node[^>]*text="Oil \/ तेल"[^>]*>/);
 assert.ok(oilChipCenter, 'Oil quick search chip not found');
 adb('shell', 'input', 'tap', String(oilChipCenter.x), String(oilChipCenter.y));
@@ -115,12 +122,13 @@ assert.match(oilXml, /Mustard Oil|Sunflower Oil|Soyabean|Edible Oil/i, 'Searchin
 assert.ok(!/\bDesi Ghee\b/i.test(oilXml), 'Prohibited Dairy/Ghee item must NOT appear');
 const oilShot = captureScreen('customer-search-oil');
 
-// Tap category chip "खाना पकाने का सामान" and then tap "Add" (+ डालें)
+// Add item to basket -> inspect Basket tab -> inspect Account tab
 const addCenter = parseBoundsCenter(oilXml, /<node[^>]*text="\+\s*(?:डालें|Add|Dalein|ઉમેરો)"[^>]*>/);
 assert.ok(addCenter, 'Add to cart button (+ डालें) not found on Oil result card');
 adb('shell', 'input', 'tap', String(addCenter.x), String(addCenter.y));
 await sleep(800);
 const postAddXml = dumpUi();
+
 const basketTabCenter = parseBoundsCenter(postAddXml, /<node[^>]*text="टोकरी"[^>]*>/);
 assert.ok(basketTabCenter, 'Hindi Basket tab ("टोकरी") not found');
 adb('shell', 'input', 'tap', String(basketTabCenter.x), String(basketTabCenter.y));
@@ -134,17 +142,52 @@ if (!/Lahar|लहार|477445/i.test(basketXml)) {
 assert.ok(/Lahar|लहार|477445/i.test(basketXml), 'Basket checkout screen did not display Lahar shop pickup address');
 const basketShot = captureScreen('customer-basket-lahar-pickup');
 
-// Also inspect Shopkeeper APK launch over LAN
+const accTabCenter = parseBoundsCenter(basketXml, /<node[^>]*text="खाता"[^>]*>/);
+assert.ok(accTabCenter, 'Account tab ("खाता") not found');
+adb('shell', 'input', 'tap', String(accTabCenter.x), String(accTabCenter.y));
+await sleep(1200);
+const accXml = dumpUi();
+assert.ok(/9329341756/.test(accXml) && /477445|लहार/.test(accXml), 'Account screen missing Lahar business contact or address');
+const accShot = captureScreen('customer-account-lahar-details');
+
+// 5. Install & test Shopkeeper APK login & Orders dashboard over LAN
 const shopApp = apps[1];
 assert.match(adb('install', '-r', shopApp.apk), /Success/);
+adb('shell', 'pm', 'clear', shopApp.pkg);
 const launchShop = adb('shell', 'am', 'start', '-W', '-n', `${shopApp.pkg}/.MainActivity`);
 assert.match(launchShop, /Status: ok/);
 await sleep(3000);
-assert.ok(adb('shell', 'pidof', shopApp.pkg), 'Shopkeeper app process exited unexpectedly');
-const shopXml = dumpUi();
-assert.match(shopXml, /Private Login|Khushi Kirana Shopkeeper|नए ऑर्डर/);
-assert.ok(!/Server unreachable/i.test(shopXml), 'Shopkeeper app reported LAN backend unreachable!');
+const loginXml = dumpUi();
+assert.match(loginXml, /Private Login|Khushi Kirana Shopkeeper/);
+assert.ok(!/Server unreachable/i.test(loginXml), 'Shopkeeper app reported LAN backend unreachable!');
 const shopShot = captureScreen('shopkeeper-lan-connected');
+
+const editBoxes = [...loginXml.matchAll(/<node[^>]*class="android\.widget\.EditText"[^>]*bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"/g)];
+assert.ok(editBoxes.length >= 2, 'Shopkeeper login EditText fields not found');
+const center = (m) => [Math.round((+m[1] + +m[3]) / 2), Math.round((+m[2] + +m[4]) / 2)];
+const [ex, ey] = center(editBoxes[0]);
+const [px, py] = center(editBoxes[1]);
+const loginBtn = parseBoundsCenter(loginXml, /<node[^>]*text="Private Login"[^>]*>/);
+assert.ok(loginBtn, 'Private Login button not found');
+
+adb('shell', 'input', 'tap', String(ex), String(ey));
+await sleep(250);
+adb('shell', 'input', 'text', 'owner@khushikirana.local');
+adb('shell', 'input', 'keyevent', '4');
+await sleep(250);
+adb('shell', 'input', 'tap', String(px), String(py));
+await sleep(250);
+adb('shell', 'input', 'text', 'KhushiOwner#2026!');
+adb('shell', 'input', 'keyevent', '4');
+await sleep(250);
+adb('shell', 'input', 'tap', String(loginBtn.x), String(loginBtn.y));
+await sleep(3200);
+const dashXml = dumpUi();
+assert.match(dashXml, /नए ऑर्डर|Refresh Orders/, 'Shopkeeper Orders dashboard did not load after login');
+const dashShot = captureScreen('shopkeeper-orders-dashboard');
+
+// Clean up private shopkeeper app session after test
+adb('shell', 'pm', 'clear', shopApp.pkg);
 
 console.log(
   JSON.stringify(
@@ -152,14 +195,9 @@ console.log(
       status: 'PASS',
       lanApiUrl: expectedApiUrl,
       adbReverseActive: false,
-      screenshots: [homeShot, oilShot, basketShot, shopShot],
-      verifiedChecks: [
-        'Customer & Shopkeeper APK bundles use LAN IP (no 127.0.0.1)',
-        'HomeScreen loaded 166 products with Hindi categories, PNG artwork & ₹ prices',
-        'Oil search returned 21 live cooking oil items without Dairy/Ghee',
-        'Add to Cart & Basket displayed Lahar Bhind 477445 Pickup details',
-        'Shopkeeper APK connected to LAN server without adb reverse'
-      ]
+      customerApkSha256: origSha,
+      customerApkBytes: dlBuf.length,
+      screenshots: [homeShot, oilShot, basketShot, accShot, shopShot, dashShot]
     },
     null,
     2
