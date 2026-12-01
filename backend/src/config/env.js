@@ -9,6 +9,28 @@ dotenv.config();
 
 const nodeEnv = process.env.NODE_ENV || 'development';
 
+export function validateProductionConfig(env = process.env) {
+  const mode = env.NODE_ENV || 'development';
+  const errors = [];
+  if (mode === 'production') {
+    if (!env.JWT_SECRET || String(env.JWT_SECRET).length < 24 || String(env.JWT_SECRET).includes('CHANGE_ME')) {
+      errors.push('JWT_SECRET (strong 24+ char secret) is required in production.');
+    }
+    if (!env.MONGODB_URI || String(env.MONGODB_URI).includes('127.0.0.1')) {
+      errors.push('Production MONGODB_URI must point to a managed database (not 127.0.0.1).');
+    }
+    if (!env.CUSTOMER_APP_ORIGINS || !env.ADMIN_APP_ORIGINS) {
+      errors.push('CUSTOMER_APP_ORIGINS and ADMIN_APP_ORIGINS must be explicitly set in production.');
+    }
+    if ((env.PAYMENT_MODE || 'live').toLowerCase() === 'live') {
+      if (!env.RAZORPAY_KEY_ID || !env.RAZORPAY_KEY_SECRET || !env.RAZORPAY_WEBHOOK_SECRET) {
+        errors.push('Live PAYMENT_MODE requires RAZORPAY_KEY_ID, RAZORPAY_KEY_SECRET, and RAZORPAY_WEBHOOK_SECRET.');
+      }
+    }
+  }
+  return { valid: errors.length === 0, errors };
+}
+
 let jwtSecret = process.env.JWT_SECRET;
 if (!jwtSecret) {
   if (nodeEnv === 'production') {

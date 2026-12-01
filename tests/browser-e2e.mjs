@@ -322,6 +322,13 @@ async function run() {
     await page.waitForSelector('footer >> text=Kisan Bazaar Chowk', { timeout: 10000 });
     results.assertions.push('Admin Store Settings saved & synced live to customer website');
 
+    // Verify First-Time Business Setup Wizard & Readiness Checklist in Admin Portal
+    await adminPage.getByRole('button', { name: /Setup Wizard/i }).first().click();
+    await adminPage.waitForSelector('text=Business Setup & Readiness Checklist', { timeout: 10000 });
+    await adminPage.getByRole('button', { name: 'Save & Resume Later' }).click();
+    await adminPage.waitForSelector('text=Setup progress saved', { timeout: 10000 });
+    results.assertions.push('Admin Setup Wizard & Business Readiness Checklist verified in browser');
+
     // Customer adds a new village address in Profile -> Saved Addresses
     await page.goto(`http://127.0.0.1:${FRONTEND_PORT}/profile?tab=addresses`, { waitUntil: 'networkidle' });
     await page.locator('input[placeholder="पूरा नाम / Full Name"]').fill('Ramesh Patel');

@@ -8,10 +8,11 @@ import ProductsInventoryPanel from './components/ProductsInventoryPanel.jsx';
 import { KhataPanel, CrmPanel, AccountingAndPricingPanel, AiBusinessAssistantPanel } from './components/BusinessPanels.jsx';
 import AdvancedOpsPanel from './components/AdvancedOpsPanel.jsx';
 import StoreSettingsPanel from './components/StoreSettingsPanel.jsx';
+import SetupWizardPanel from './components/SetupWizardPanel.jsx';
 import { isStoreAddressConfigured } from '@khushi/shared';
 import {
   ShoppingBag, Plus, FileScan, Receipt, IndianRupee,
-  BookOpen, Bot, Truck, LogOut, ShieldCheck, Sliders, Globe, Store
+  BookOpen, Bot, Truck, LogOut, ShieldCheck, Sliders, Globe, Store, Sparkles
 } from 'lucide-react';
 
 const ADMIN_LABELS = {
@@ -206,6 +207,7 @@ export default function App() {
     { id: 'accounting', label: t.accounting, count: `₹${((stats?.cards?.todaySalesPaise || 0) / 100).toFixed(0)}`, icon: IndianRupee },
     { id: 'khata', label: t.khata, count: `₹${((stats?.cards?.totalKhataOutstandingPaise || 0) / 100).toFixed(0)}`, icon: BookOpen },
     { id: 'store-settings', label: t.storeSettings, count: stats?.storeSettings && !isStoreAddressConfigured(stats.storeSettings.address) ? 'Setup' : null, icon: Store },
+    { id: 'setup-wizard', label: 'Setup Wizard', count: stats?.storeSettings?.setupWizard?.isCompleted ? 'Ready' : 'Start', icon: Sparkles },
     { id: 'assistant', label: t.assistant, icon: Bot }
   ];
 
@@ -304,6 +306,7 @@ export default function App() {
         {activeTab === 'accounting' && <AccountingAndPricingPanel report={accountingReport} priceHistory={priceHistory} onRefresh={refreshAll} />}
         {activeTab === 'ops' && <AdvancedOpsPanel settings={stats?.storeSettings} products={products} onRefresh={refreshAll} />}
         {activeTab === 'store-settings' && <StoreSettingsPanel settings={stats?.storeSettings} onRefresh={refreshAll} />}
+        {activeTab === 'setup-wizard' && <SetupWizardPanel settings={stats?.storeSettings} onRefresh={refreshAll} />}
         {activeTab === 'assistant' && <AiBusinessAssistantPanel settings={stats?.storeSettings} onRefresh={refreshAll} />}
       </main>
     </div>

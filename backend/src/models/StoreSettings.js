@@ -85,6 +85,29 @@ const storeSettingsSchema = new mongoose.Schema({
     minGrossMarginPct: { type: Number, default: 5 }
   },
 
+  aiUsageConfig: {
+    dailyCallLimit: { type: Number, default: 250 },
+    monthlyBudgetInr: { type: Number, default: 500 }
+  },
+
+  inventoryMode: {
+    type: String,
+    enum: ['demo_preview', 'verified_live'],
+    default: 'demo_preview'
+  },
+
+  setupWizard: {
+    completedSteps: { type: [String], default: [] },
+    isCompleted: { type: Boolean, default: false },
+    lastSavedAt: { type: Date },
+    invoiceHeaderNote: { type: String, default: '' },
+    receiptFooterNote: { type: String, default: 'Thank you for shopping at Khushi Kirana!' },
+    acceptCashAtStore: { type: Boolean, default: true },
+    acceptUpiAtStore: { type: Boolean, default: true },
+    acceptOnlineRazorpay: { type: Boolean, default: true },
+    acceptKhata: { type: Boolean, default: true }
+  },
+
   loyaltyConfig: {
     enabled: { type: Boolean, default: true },
     pointsPer100Rupees: { type: Number, default: 2 },

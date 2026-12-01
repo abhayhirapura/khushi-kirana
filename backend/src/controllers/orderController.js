@@ -39,6 +39,15 @@ export const getPublicStoreConfig = async (_req, res) => {
     openingHours: settings.openingHours,
     isTemporarilyPaused: settings.isTemporarilyPaused,
     pauseReason: settings.pauseReason,
+    inventoryMode: settings.inventoryMode || 'demo_preview',
+    gstin: settings.gstin || '',
+    paymentPreferences: {
+      acceptCashAtStore: settings.setupWizard?.acceptCashAtStore !== false,
+      acceptUpiAtStore: settings.setupWizard?.acceptUpiAtStore !== false,
+      acceptOnlineRazorpay: settings.setupWizard?.acceptOnlineRazorpay !== false,
+      acceptKhata: settings.setupWizard?.acceptKhata !== false
+    },
+    receiptFooterNote: settings.setupWizard?.receiptFooterNote || 'Thank you for shopping at Khushi Kirana!',
     pickupConfig: settings.pickupConfig,
     deliveryConfig: {
       enabled: Boolean(settings.deliveryConfig?.enabled && !settings.deliveryConfig?.paused),
@@ -237,7 +246,15 @@ export const createOrder = async (req, res) => {
         variant = product.variants[0];
       }
 
-      const unitPricePaise = variant ? variant.sellingPricePaise : product.sellingPricePaise;
+      let unitPricePaise = variant ? variant.sellingPricePaise : product.sellingPricePaise;
+      if (
+        product.wholesalePricePaise > 0 &&
+        product.wholesaleMinQty > 0 &&
+        qty >= product.wholesaleMinQty &&
+        (!variant || variant.baseUnitQty === (product.costReferenceBaseQty || 1000))
+      ) {
+        unitPricePaise = Math.min(unitPricePaise, product.wholesalePricePaise);
+      }
       const mrpPaise = variant ? variant.mrpPaise : product.mrpPaise;
       const baseUnitQtyPerItem = variant ? variant.baseUnitQty : (product.baseUnit === 'unit' ? 1 : 1000);
       const totalBaseQty = baseUnitQtyPerItem * qty;

@@ -5,6 +5,7 @@ import ShopkeeperAPI from '../services/api';
 
 export default function BusinessKhataScreen({ onLogout }: { onLogout: () => void }) {
   const [stats, setStats] = useState<any>(null);
+  const [readiness, setReadiness] = useState<any>(null);
   const [khata, setKhata] = useState<any[]>([]);
   const [question, setQuestion] = useState('');
   const [aiReply, setAiReply] = useState('');
@@ -54,6 +55,7 @@ export default function BusinessKhataScreen({ onLogout }: { onLogout: () => void
         });
       }
     }).catch(() => {});
+    ShopkeeperAPI.get('/admin/business-readiness').then(({ data }) => setReadiness(data)).catch(() => {});
     ShopkeeperAPI.get('/admin/khata/accounts').then(({ data }) => setKhata(data || [])).catch(() => {});
   };
   useEffect(() => { load(); }, []);
@@ -115,6 +117,20 @@ export default function BusinessKhataScreen({ onLogout }: { onLogout: () => void
         <Text style={styles.sub}>Pending Pickups: {stats?.cards?.pendingPickupCount || 0}</Text>
         <Text style={styles.sub}>Khata Outstanding: ₹{((stats?.cards?.totalKhataOutstandingPaise || 0) / 100).toFixed(0)}</Text>
       </View>
+
+      {readiness ? (
+        <View style={styles.card}>
+          <Text style={styles.sectionTitle}>Business Setup Readiness: {readiness.readinessScore}%</Text>
+          <Text style={styles.sub}>
+            Configured: {readiness.completedCount}/{readiness.totalCount} • Mode: {readiness.inventoryMode}
+          </Text>
+          {(readiness.checklist || []).filter((c: any) => !c.configured).slice(0, 4).map((c: any) => (
+            <Text key={c.key} style={{ fontSize: 12, color: '#b45309', fontWeight: '700' }}>
+              • Missing: {c.label}
+            </Text>
+          ))}
+        </View>
+      ) : null}
 
       <View style={[styles.card, { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }]}>
         <View>

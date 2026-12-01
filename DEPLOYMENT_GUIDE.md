@@ -1,52 +1,78 @@
-# Khushi Kirana — Deployment Guide
+# Khushi Kirana — Production Deployment, Android Signing & Cost Guide
 
-## 1. Local Development
+## 1. Local & Same-Wi-Fi Pilot Startup
 ```bash
-# Ensure local MongoDB 7.0 is running on 127.0.0.1:27017
 npm run install:all
-MONGODB_URI=mongodb://127.0.0.1:27017/khushi node backend/src/seeder.js --with-demo-accounts
-npm run dev
+MONGODB_URI=mongodb://127.0.0.1:27017/khushi_phase4_demo node backend/src/seeder.js --with-demo-accounts
+MONGODB_URI=mongodb://127.0.0.1:27017/khushi_phase4_demo npm run dev:lan
 ```
-- Customer Web: `http://localhost:5173`
-- Private Shopkeeper Portal: `http://localhost:5174`
-- Backend API & OpenAPI Docs: `http://localhost:5001/api/docs`
+- Customer Website: `http://127.0.0.1:5173/` (LAN URL printed automatically by `npm run dev:lan`)
+- Private Shopkeeper Portal: `http://127.0.0.1:5174/`
+- Backend API & OpenAPI Docs: `http://127.0.0.1:5001/api/docs`
 
-## 2. Production Deployment Architecture
-Deploy the three web/API surfaces independently:
-1. **Backend API (`backend/`)** on Render / Railway / Cloud Run / VPS behind HTTPS:
-   - Start command: `node backend/src/server.js`
-   - Required env vars: `NODE_ENV=production`, `MONGODB_URI`, `JWT_SECRET` (64+ char random hex), `ADMIN_BOOTSTRAP_SECRET`, `CUSTOMER_APP_ORIGINS=https://khushikirana.com`, `ADMIN_APP_ORIGINS=https://admin.khushikirana.com`, `PAYMENT_MODE=live`, `RAZORPAY_KEY_ID`, `RAZORPAY_KEY_SECRET`, `RAZORPAY_WEBHOOK_SECRET`.
-2. **Customer Web (`frontend/`)** on Netlify/Vercel/Cloudflare Pages (`khushikirana.com`):
-   - Build command: `npm install --legacy-peer-deps && npm run build`
-   - Publish directory: `frontend/dist`
-   - Env: `VITE_API_URL=https://api.khushikirana.com/api/v1`, `VITE_RAZORPAY_KEY_ID=...`
-3. **Private Shopkeeper Dashboard (`admin-web/`)** on a separate private domain (`admin.khushikirana.com`) with optional IP allowlist / Cloudflare Access:
-   - Build command: `npm install --legacy-peer-deps && npm run build`
-   - Publish directory: `admin-web/dist`
-   - Env: `VITE_API_URL=https://api.khushikirana.com/api/v1`
+---
 
-## 3. Mobile App Builds (Android APK / AAB & iOS IPA)
-Using Expo EAS (`eas.json` and monorepo `metro.config.js` are pre-configured in `mobile-customer/` and `mobile-shopkeeper/`):
+## 2. Production Hosting Architecture & Realistic Monthly Cost Estimate
+
+| Layer | Recommended Affordable Option | Free / Pilot Tier | Realistic Small-Business Production Cost / Month |
+|---|---|---|---|
+| **Customer Website** (`frontend/`) | Cloudflare Pages or Vercel Hobby/Pro | **₹0/mo** (Cloudflare Pages unlimited bandwidth) | **₹0** (`khushikirana.in`) |
+| **Private Shopkeeper Portal** (`admin-web/`) | Cloudflare Pages + Cloudflare Access (`admin.khushikirana.in`) | **₹0/mo** | **₹0** (Protect with Zero Trust Email OTP) |
+| **Backend API** (`backend/`) | Render Starter / Railway / Lightsail (`512 MB - 1 GB`) | Render Free sleeps on idle (**not** suitable for live store orders/SSE) | **₹600 – ₹900/mo** (`$7–$10/mo` always-on HTTPS container + cron) |
+| **MongoDB Database** | MongoDB Atlas M0 (Pilot) → M2/M10 (`replica set` + backups) | **₹0** (M0 512 MB shared, up to ~20k orders) | **₹0 (Pilot) → ₹750–₹4,800/mo** (M2 shared discontinued in some regions; M0→Flex/M10 as catalog scales) |
+| **Image & Invoice Media** | Cloudinary Free Tier (25 GB/mo) or S3 + CloudFront | **₹0/mo** (WebP compression keeps 2,000 SKUs < 250 MB) | **₹0 – ₹200/mo** |
+| **Domain & HTTPS SSL** | Cloudflare Registrar / Namecheap (`.in` domain) | HTTPS included via Cloudflare | **₹70 – ₹100/mo** amortized (`~₹800–₹1,200/year`) |
+| **AI Invoice OCR** | Built-in `local_ocr_deterministic` (Tesseract + Sharp + ExcelJS) + optional `Gemini 2.0 Flash` (`AI_DAILY_LIMIT=250`) | **₹0/mo** (local OCR & spreadsheet) | **₹0 – ₹150/mo** (`gemini-2.0-flash` optional for blurry/handwritten bills; capped via `AI_DAILY_LIMIT`) |
+| **SMS OTP (India TRAI DLT)** | MSG91 / Fast2SMS / Twilio DLT India | **₹0** (dev stub ONLY; blocked in `production`) | **₹250 – ₹600/mo** (~₹0.18–₹0.25/SMS + ₹5,900 one-time DLT entity registration per 2–3 yrs) |
+| **Razorpay Gateway Fees** | Razorpay Standard (0% setup, 2% TDR + GST on cards/wallets; UPI rules per RBI/PSP) | **₹0/mo** fixed (`PAYMENT_MODE=test`) | **₹0 fixed** + **~0%–2% per digital transaction** |
+| **Android Play Console** | Google Play Developer Account (`$25` one-time) + Direct Customer APK hosting | Direct APK at `/downloads/khushi-kirana-customer.apk` (**₹0**) | **$25 one-time** (`~₹2,100`) for Play Store `.aab` |
+| **Estimated Monthly Total** | **Always-On Pilot / Production** | **₹0** (LAN/Local Pilot) | **~₹1,000 – ₹2,500/month** (excl. payment TDR) |
+
+---
+
+## 3. Production Environment Configuration (`backend/.env.production.example`)
+- Copy `backend/.env.production.example` to `backend/.env` on your server (never commit `.env` to Git).
+- **Fail-Safe Enforcement (`validateProductionConfig`):** When `NODE_ENV=production`:
+  - Server refuses to boot without strong `JWT_SECRET`.
+  - `validateProductionConfig` flags missing HTTPS `CUSTOMER_APP_ORIGINS` / `ADMIN_APP_ORIGINS`, localhost `127.0.0.1` `MONGODB_URI`, and missing Razorpay keys when `PAYMENT_MODE=live`.
+  - OTP endpoints never return `devOtp` or `testOtp` and fail safely with `503` if neither MSG91 nor Twilio credentials are configured.
+
+---
+
+## 4. Production Android Signing Keys, AAB & APK Migration
+
+> **CRITICAL UPGRADE NOTICE FOR PILOT USERS:**  
+> Existing local/emulator test APKs (`artifacts/apk/*.apk`) are signed with the **Android Debug** key (`CN=Android Debug`, `SHA-256: fac617...33b9c`). Android OS strictly blocks installing a production-signed APK/AAB over a debug-signed APK of the same package ID (`com.khushikirana.customer` / `com.khushikirana.shopkeeper`).  
+> **Pilot users who installed the debug-signed test APK MUST uninstall the test app before installing the production release APK.**
+
+### Generate Release Keystores (One-Time Offline Setup — Keep Offline & Backed Up!)
 ```bash
-# Verified Metro JS / Hermes bundle export (works offline without JDK)
-cd mobile-customer && npx expo export --platform android --output-dir /tmp/kk-cust-android-export
-cd ../mobile-shopkeeper && npx expo export --platform android --output-dir /tmp/kk-shop-android-export
+# 1. Customer App Release Keystore (com.khushikirana.customer)
+keytool -genkeypair -v -storetype PKCS12 \
+  -keystore mobile-customer/khushi-customer-release.keystore \
+  -alias khushi-customer -keyalg RSA -keysize 2048 -validity 10000
 
-# Local native Android APK compilation on macOS requires JDK 17 (for Expo SDK 52 / RN 0.76)
-brew install openjdk@17
-
-# Cloud/Signed EAS builds:
-npm install -g eas-cli
-eas login
-
-# Customer Android APK (direct test/installable) & Play Store AAB
-cd mobile-customer
-eas build --platform android --profile preview-apk
-eas build --platform android --profile production
-eas build --platform ios --profile production
-
-# Private Shopkeeper App (Internal distribution only)
-cd ../mobile-shopkeeper
-eas build --platform android --profile internal-apk
+# 2. Private Shopkeeper App Release Keystore (com.khushikirana.shopkeeper)
+keytool -genkeypair -v -storetype PKCS12 \
+  -keystore mobile-shopkeeper/khushi-shopkeeper-release.keystore \
+  -alias khushi-shopkeeper -keyalg RSA -keysize 2048 -validity 10000
 ```
-> **Note**: Generating installable Android APKs/AABs and iOS IPAs requires an Expo account, Google Play Console account (for AAB publishing), and Apple Developer Program account + provisioning certificates (for iOS). Once a signed APK is hosted, set `APK_DOWNLOAD_URL` in backend env / StoreSettings to surface the download link on the customer website.
+
+### Configure Gradle Signing Locally (Gitignored)
+Copy `.example` files and fill your offline keystore passwords:
+- `cp mobile-customer/android/keystore.properties.example mobile-customer/android/keystore.properties`
+- `cp mobile-shopkeeper/android/keystore.properties.example mobile-shopkeeper/android/keystore.properties`
+
+Both `android/app/build.gradle` files automatically detect `keystore.properties` and sign `:app:assembleRelease` (`.apk`) and `:app:bundleRelease` (`.aab` for Google Play Console). Increment `versionCode` and `versionName` in `android/app/build.gradle` before every release!
+
+### Build Production APKs & Play Store AABs
+```bash
+# Set production HTTPS API base in mobile-customer/.env.local & mobile-shopkeeper/.env.local:
+# EXPO_PUBLIC_API_URL=https://api.khushikirana.in/api/v1
+
+cd mobile-customer/android
+./gradlew :app:assembleRelease :app:bundleRelease
+
+cd ../../mobile-shopkeeper/android
+./gradlew :app:assembleRelease   # Keep khushi-kirana-shopkeeper APK strictly private!
+```

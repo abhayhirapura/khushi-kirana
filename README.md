@@ -21,4 +21,4 @@ npm run build --prefix frontend && npm run build --prefix admin-web
 npm run typecheck --prefix mobile-customer && npm test --prefix mobile-customer
 npm run typecheck --prefix mobile-shopkeeper && npm test --prefix mobile-shopkeeper
 ```
-See `PHASE_3_REPORT.md`, `PROJECT_REQUIREMENTS.md`, `ARCHITECTURE.md`, `FEATURE_CHECKLIST.md`, `REQUIREMENTS_GAP_REPORT.md`, `TEST_REPORT.md`, `SECURITY_REPORT.md`, and `DEPLOYMENT_GUIDE.md` for full details.
+See [`PHASE_5_REPORT.md`](PHASE_5_REPORT.md), [`BUSINESS_SETUP_GUIDE.md`](BUSINESS_SETUP_GUIDE.md), [`PRODUCTION_LAUNCH_CHECKLIST.md`](PRODUCTION_LAUNCH_CHECKLIST.md), [`PHASE_4_REPORT.md`](PHASE_4_REPORT.md), [`FEATURE_CHECKLIST.md`](FEATURE_CHECKLIST.md), [`TEST_REPORT.md`](TEST_REPORT.md), [`SECURITY_REPORT.md`](SECURITY_REPORT.md), [`DEPLOYMENT_GUIDE.md`](DEPLOYMENT_GUIDE.md), and [`CONTINUATION.md`](CONTINUATION.md) for full details.

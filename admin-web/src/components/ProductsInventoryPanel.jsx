@@ -281,7 +281,20 @@ export default function ProductsInventoryPanel({ products, inventoryAnalytics, o
                     <img src={p.image || '/images/kirana-default.svg'} alt="" className="w-9 h-9 rounded-lg object-cover bg-slate-100 shrink-0" />
                     <div>
                       <div>{p.name}</div>
-                      {p.catalogSource === 'seed' && <span className="text-[10px] px-1.5 py-0.5 rounded bg-amber-100 text-amber-800">Sample</span>}
+                      {p.isVerifiedRealInventory ? (
+                        <span className="text-[10px] px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-800 font-bold">Verified Real</span>
+                      ) : p.catalogSource === 'seed' ? (
+                        <button
+                          type="button"
+                          onClick={async () => {
+                            await AdminAPI.post(`/admin/products/${p._id}/verify-real`, { verified: true });
+                            onRefresh();
+                          }}
+                          className="text-[10px] px-1.5 py-0.5 rounded bg-amber-100 text-amber-900 font-bold hover:bg-emerald-100"
+                        >
+                          Sample (Click to Verify Real)
+                        </button>
+                      ) : null}
                     </div>
                   </td>
                   <td className="p-3 text-xs">{p.category} • {p.subcategory}</td>

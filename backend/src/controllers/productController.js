@@ -2,6 +2,7 @@ import { expandSearchTerms, toBaseUnitQuantity, toPaise } from '@khushi/shared';
 import Product from '../models/Product.js';
 import Category from '../models/Category.js';
 import Order from '../models/Order.js';
+import StoreSettings from '../models/StoreSettings.js';
 import { Review, ProductRequest, ShoppingList, RationSubscription, BackInStockAlert } from '../models/Operations.js';
 import { PriceHistory } from '../models/Pricing.js';
 import { categorizeProduct } from '../services/categorizationService.js';
@@ -12,6 +13,20 @@ import { processAndStoreProductImage, getDefaultCategoryIllustration } from '../
 import { emitRealtimeEvent } from '../services/notificationService.js';
 
 // ─── CUSTOMER PUBLIC CATALOG CONTROLLERS (STRICT PRICE PRIVACY) ──────────────
+
+async function buildLiveStorefrontQuery(base = {}) {
+  const settings = await StoreSettings.getSingleton();
+  const query = { isPublished: true, isArchived: { $ne: true }, ...base };
+  if (settings.inventoryMode === 'verified_live') {
+    const liveClause = [{ catalogSource: { $ne: 'seed' } }, { isVerifiedRealInventory: true }];
+    if (query.$or) {
+      query.$and = [...(query.$and || []), { $or: liveClause }];
+    } else {
+      query.$or = liveClause;
+    }
+  }
+  return query;
+}
 
 export const getProducts = async (req, res) => {
   try {
@@ -29,7 +44,7 @@ export const getProducts = async (req, res) => {
       limit = 24
     } = req.query;
 
-    const query = { isPublished: true, isArchived: { $ne: true } };
+    const query = await buildLiveStorefrontQuery();
 
     if (category) query.category = category;
     if (subcategory) query.subcategory = subcategory;
@@ -48,13 +63,18 @@ export const getProducts = async (req, res) => {
     if (search) {
       const terms = expandSearchTerms(search);
       const regexes = terms.slice(0, 12).map((t) => new RegExp(t.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'i'));
-      query.$or = [
-        { name: { $in: regexes } },
-        { localNames: { $in: regexes } },
-        { brand: { $in: regexes } },
-        { subcategory: { $in: regexes } },
-        { searchKeywords: { $in: regexes } },
-        { description: { $in: regexes } }
+      query.$and = [
+        ...(query.$and || []),
+        {
+          $or: [
+            { name: { $in: regexes } },
+            { localNames: { $in: regexes } },
+            { brand: { $in: regexes } },
+            { subcategory: { $in: regexes } },
+            { searchKeywords: { $in: regexes } },
+            { description: { $in: regexes } }
+          ]
+        }
       ];
     }
 
@@ -142,12 +162,14 @@ export const getProductById = async (req, res) => {
 };
 
 export const getTrendingProducts = async (_req, res) => {
-  const docs = await Product.find({ isPublished: true, isArchived: { $ne: true }, isTrending: true }).limit(12);
+  const query = await buildLiveStorefrontQuery({ isTrending: true });
+  const docs = await Product.find(query).limit(12);
   res.json(docs.map((d) => Product.toCustomerDTO(d)));
 };
 
 export const getPopularProducts = async (_req, res) => {
-  const docs = await Product.find({ isPublished: true, isArchived: { $ne: true }, isPopular: true }).limit(12);
+  const query = await buildLiveStorefrontQuery({ isPopular: true });
+  const docs = await Product.find(query).limit(12);
   res.json(docs.map((d) => Product.toCustomerDTO(d)));
 };
 
@@ -442,7 +464,8 @@ export const adminUpdateProduct = async (req, res) => {
     const allowedFields = [
       'name', 'localNames', 'brand', 'isUnbranded', 'description', 'category', 'subcategory',
       'qualityGrade', 'image', 'images', 'barcode', 'baseUnit', 'isLoose', 'variants',
-      'mrpPaise', 'taxRateBps', 'taxInclusive', 'priceLocked', 'storageInstructions',
+      'mrpPaise', 'wholesalePricePaise', 'wholesaleMinQty', 'isVerifiedRealInventory',
+      'taxRateBps', 'taxInclusive', 'priceLocked', 'storageInstructions',
       'searchKeywords', 'isPublished', 'isArchived', 'isTrending', 'isPopular', 'lowStockThresholdBaseQty'
     ];
     for (const f of allowedFields) {

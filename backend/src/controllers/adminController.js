@@ -11,6 +11,11 @@ import { getInventoryAnalytics, restoreInventory, atomicDeductInventory } from '
 import { approvePendingPriceChange, rollbackPriceChange } from '../services/pricingEngineService.js';
 import { recordAudit } from '../services/auditService.js';
 import { emitRealtimeEvent } from '../services/notificationService.js';
+import { buildBackupSnapshot, restoreBackupSnapshot } from '../services/backupService.js';
+import { getAiProviderStatus } from '../services/aiProviderAdapter.js';
+import { getSmsProviderStatus } from '../services/smsProviderAdapter.js';
+import { getPaymentCapabilities } from '../services/paymentService.js';
+import { isStoreAddressConfigured } from '@khushi/shared';
 
 export const getAdminDashboardStats = async (_req, res) => {
   try {
@@ -85,7 +90,12 @@ export const getStoreSettings = async (_req, res) => {
 export const updateStoreSettings = async (req, res) => {
   const settings = await StoreSettings.getSingleton();
   const prev = settings.toObject();
-  const updatable = ['storeName', 'ownerName', 'phone', 'whatsappNumber', 'customerSupportPhone', 'email', 'gstin', 'address', 'openingHours', 'holidays', 'isTemporarilyPaused', 'pauseReason', 'pickupConfig', 'deliveryConfig', 'autoPilotConfig', 'loyaltyConfig', 'apkDownloadUrl'];
+  const updatable = [
+    'storeName', 'ownerName', 'phone', 'whatsappNumber', 'customerSupportPhone',
+    'email', 'gstin', 'address', 'openingHours', 'holidays', 'isTemporarilyPaused',
+    'pauseReason', 'pickupConfig', 'deliveryConfig', 'autoPilotConfig', 'aiUsageConfig',
+    'inventoryMode', 'setupWizard', 'loyaltyConfig', 'apkDownloadUrl'
+  ];
 
   for (const field of ['phone', 'whatsappNumber', 'customerSupportPhone']) {
     if (req.body[field] !== undefined && String(req.body[field]).trim() !== '') {
@@ -320,27 +330,178 @@ export const adminGetProductRequests = async (_req, res) => {
 };
 
 export const adminExportBackup = async (_req, res) => {
-  const [settings, products, suppliers, pricingRules, coupons, orders, expenses, khataLedger] = await Promise.all([
-    StoreSettings.find({}).lean(),
-    Product.find({}).lean(),
-    Supplier.find({}).lean(),
-    PricingRule.find({}).lean(),
-    Coupon.find({}).lean(),
-    Order.find({}).lean(),
-    Expense.find({}).lean(),
-    KhataLedgerEntry.find({}).lean()
+  res.json(await buildBackupSnapshot());
+};
+
+export const adminRestoreBackup = async (req, res) => {
+  try {
+    const result = await restoreBackupSnapshot(req.body?.snapshot || req.body, {
+      wipeExisting: Boolean(req.body?.wipeExisting)
+    });
+    await recordAudit({
+      actor: req.user,
+      action: 'backup_restored',
+      entityType: 'System',
+      after: result.restoredCounts,
+      req
+    });
+    res.json(result);
+  } catch (error) {
+    res.status(error.statusCode || 400).json({ message: error.message });
+  }
+};
+
+export const getBusinessReadiness = async (_req, res) => {
+  const [settings, totalProducts, verifiedProducts, sampleProducts, activeRules, staffCount] = await Promise.all([
+    StoreSettings.getSingleton(),
+    Product.countDocuments({ isArchived: { $ne: true } }),
+    Product.countDocuments({
+      isArchived: { $ne: true },
+      $or: [{ catalogSource: { $ne: 'seed' } }, { isVerifiedRealInventory: true }]
+    }),
+    Product.countDocuments({ isArchived: { $ne: true }, catalogSource: 'seed', isVerifiedRealInventory: { $ne: true } }),
+    PricingRule.countDocuments({ isActive: true }),
+    User.countDocuments({ role: { $in: ['owner', 'admin', 'manager', 'staff', 'cashier'] }, isActive: true })
   ]);
 
-  res.json({
-    exportedAt: new Date().toISOString(),
-    version: '2.0',
-    counts: {
-      products: products.length,
-      suppliers: suppliers.length,
-      orders: orders.length,
-      expenses: expenses.length,
-      khataLedger: khataLedger.length
+  const addrConfigured = isStoreAddressConfigured(settings.address);
+  const contactConfigured = Boolean(settings.phone && settings.whatsappNumber && String(settings.storeName || '').trim());
+  const ownerConfigured = Boolean(String(settings.ownerName || '').trim());
+  const timingsConfigured = Boolean(settings.openingHours?.openTime && settings.openingHours?.closeTime);
+  const mapsConfigured = Boolean(String(settings.address?.googleMapsUrl || '').trim());
+  const paymentCapabilities = getPaymentCapabilities();
+  const aiStatus = getAiProviderStatus();
+  const smsStatus = getSmsProviderStatus();
+
+  const checklist = [
+    {
+      key: 'identity_contact',
+      label: 'Shop Name, Owner Name & Contact / WhatsApp',
+      configured: contactConfigured && ownerConfigured,
+      missing: [
+        !settings.storeName && 'Shop Name',
+        !ownerConfigured && 'Owner Name',
+        !settings.phone && 'Contact Phone',
+        !settings.whatsappNumber && 'WhatsApp Number'
+      ].filter(Boolean)
     },
-    data: { settings, products, suppliers, pricingRules, coupons, orders, expenses, khataLedger }
+    {
+      key: 'shop_address',
+      label: 'Shop Address, Landmark & Google Maps Location',
+      configured: addrConfigured,
+      missing: [
+        !settings.address?.street && !settings.address?.villageOrTown && 'Shop Address / Village',
+        !settings.address?.district && 'District',
+        !settings.address?.state && 'State',
+        !settings.address?.pincode && 'PIN Code',
+        !mapsConfigured && 'Google Maps URL (recommended)'
+      ].filter(Boolean)
+    },
+    {
+      key: 'timings_pickup',
+      label: 'Opening Hours, Weekly Holiday & Pickup Prep Time',
+      configured: timingsConfigured && Boolean(settings.pickupConfig?.expressMinutes),
+      missing: [!timingsConfigured && 'Opening / Closing Hours'].filter(Boolean)
+    },
+    {
+      key: 'delivery_config',
+      label: 'Home Delivery Mode, Serviceable PINs & Charges',
+      configured: true,
+      note: settings.deliveryConfig?.enabled
+        ? `Enabled (${settings.deliveryConfig?.serviceablePincodes?.length || 0} PIN zones configured)`
+        : 'OFF (Store Pickup Only)'
+    },
+    {
+      key: 'payment_setup',
+      label: 'Payment Methods (Pay at Shop, Khata, Razorpay)',
+      configured: Boolean(
+        settings.setupWizard?.acceptCashAtStore ||
+        settings.setupWizard?.acceptUpiAtStore ||
+        paymentCapabilities.canAcceptLiveOnlinePayments
+      ),
+      externalBlocked: process.env.PAYMENT_MODE === 'live' && !paymentCapabilities.gatewayConfigured,
+      note: `Mode: ${paymentCapabilities.mode} • Gateway keys: ${paymentCapabilities.gatewayConfigured ? 'Configured' : 'Simulated Test Mode'}`
+    },
+    {
+      key: 'pricing_rules',
+      label: 'Default Automated Pricing Rule',
+      configured: activeRules > 0,
+      missing: activeRules === 0 ? ['Create at least one global or category margin rule'] : []
+    },
+    {
+      key: 'verified_inventory',
+      label: 'Verified Shop Product Catalog & Real Stock',
+      configured: verifiedProducts > 0,
+      note: `Verified real items: ${verifiedProducts} • Unverified demo items: ${sampleProducts} • Storefront mode: ${settings.inventoryMode || 'demo_preview'}`
+    },
+    {
+      key: 'staff_accounts',
+      label: 'Shopkeeper & Staff Access Accounts',
+      configured: staffCount >= 1,
+      note: `${staffCount} active staff/owner account(s)`
+    }
+  ];
+
+  const completedCount = checklist.filter((c) => c.configured).length;
+
+  res.json({
+    readinessScore: Math.round((completedCount / checklist.length) * 100),
+    completedCount,
+    totalCount: checklist.length,
+    inventoryMode: settings.inventoryMode || 'demo_preview',
+    counts: { totalProducts, verifiedProducts, sampleProducts, activeRules, staffCount },
+    externalIntegrations: { payment: paymentCapabilities, ai: aiStatus, sms: smsStatus },
+    setupWizard: settings.setupWizard,
+    checklist
   });
+};
+
+export const transitionCatalogToLive = async (req, res) => {
+  const settings = await StoreSettings.getSingleton();
+  const mode = req.body?.inventoryMode === 'demo_preview' ? 'demo_preview' : 'verified_live';
+  const archiveDemo = Boolean(req.body?.archiveUnverifiedDemo);
+  const verifyProductIds = Array.isArray(req.body?.verifyProductIds) ? req.body.verifyProductIds : [];
+
+  if (verifyProductIds.length > 0) {
+    await Product.updateMany(
+      { _id: { $in: verifyProductIds } },
+      { $set: { isVerifiedRealInventory: true, isArchived: false, isPublished: true } }
+    );
+  }
+
+  let archivedCount = 0;
+  if (mode === 'verified_live' && archiveDemo) {
+    const r = await Product.updateMany(
+      { catalogSource: 'seed', isVerifiedRealInventory: { $ne: true } },
+      { $set: { isPublished: false, isArchived: true } }
+    );
+    archivedCount = r.modifiedCount || 0;
+  }
+
+  settings.inventoryMode = mode;
+  await settings.save();
+  emitRealtimeEvent('storefront', 'store:config', { inventoryMode: mode });
+  emitRealtimeEvent('storefront', 'product:updated', { inventoryMode: mode });
+  await recordAudit({
+    actor: req.user,
+    action: 'catalog_inventory_mode_changed',
+    entityType: 'StoreSettings',
+    entityId: settings._id,
+    after: { inventoryMode: mode, archivedDemoCount: archivedCount, verifiedIdsCount: verifyProductIds.length },
+    req
+  });
+  res.json({ inventoryMode: mode, archivedDemoCount: archivedCount });
+};
+
+export const adminVerifyRealProduct = async (req, res) => {
+  const product = await Product.findById(req.params.id);
+  if (!product) return res.status(404).json({ message: 'Product not found' });
+  product.isVerifiedRealInventory = req.body?.verified !== false;
+  if (product.isVerifiedRealInventory) {
+    product.isArchived = false;
+    product.isPublished = true;
+  }
+  await product.save();
+  emitRealtimeEvent('storefront', 'product:updated', { productId: product._id });
+  res.json(product);
 };

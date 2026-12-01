@@ -30,20 +30,24 @@ export async function evaluateAndApplyPricing({
   reason = 'invoice_auto',
   invoiceId = null,
   actorId = null,
-  forcePublish = false
+  forcePublish = false,
+  useWeightedAverage = false
 }) {
   const product = await Product.findById(productId);
   if (!product) throw new Error('Product not found');
 
   const settings = await StoreSettings.getSingleton();
-  const prevCost = product.purchaseCostPaise || 0;
+  const prevCost = product.weightedAvgCostPaise || product.purchaseCostPaise || 0;
   const prevSelling = product.sellingPricePaise || 0;
   const refQty = costReferenceBaseQty || product.costReferenceBaseQty || 1000;
 
-  // Update purchase cost record privately
+  // Update purchase cost record privately while preserving weighted average if already set
   if (newPurchaseCostPaise > 0) {
     product.purchaseCostPaise = Math.round(newPurchaseCostPaise);
     product.costReferenceBaseQty = refQty;
+    if (!product.weightedAvgCostPaise || !useWeightedAverage) {
+      product.weightedAvgCostPaise = product.purchaseCostPaise;
+    }
   }
 
   if (product.priceLocked && !forcePublish) {
@@ -59,7 +63,9 @@ export async function evaluateAndApplyPricing({
   const roundingRule = rule?.roundingRule || 'nearest_rupee';
   const maxAutoPct = rule?.maxAutoChangePercent ?? settings.autoPilotConfig?.maxAutoPriceChangePct ?? 15;
 
-  const effectiveCost = product.purchaseCostPaise;
+  const effectiveCost = (useWeightedAverage && product.weightedAvgCostPaise > 0)
+    ? product.weightedAvgCostPaise
+    : product.purchaseCostPaise;
   if (!effectiveCost || effectiveCost <= 0) {
     await product.save();
     return { status: 'skipped_no_cost', product, history: null };

@@ -4,6 +4,7 @@ import generateToken from '../utils/generateToken.js';
 import { config } from '../config/env.js';
 import { generateBase32Secret, verifyTotpCode } from '../utils/totp.js';
 import { recordAudit } from '../services/auditService.js';
+import { dispatchOtpSms, getSmsProviderStatus } from '../services/smsProviderAdapter.js';
 
 function sanitizeCustomerUser(user, token = null) {
   const obj = {
@@ -135,10 +136,13 @@ export const requestMobileOtp = async (req, res) => {
     user.otpAttempts = 0;
     await user.save();
 
+    const smsResult = await dispatchOtpSms({ phone: cleanedPhone, otp, expiresMinutes: 5 });
+
     // Never expose OTP in production responses or logs
     const response = {
       message: 'OTP sent to your mobile number',
-      expiresInSeconds: 300
+      expiresInSeconds: 300,
+      deliveryChannel: smsResult.deliveredVia
     };
     if (config.nodeEnv === 'test') {
       response.testOtp = otp;
@@ -149,7 +153,7 @@ export const requestMobileOtp = async (req, res) => {
 
     res.json(response);
   } catch (error) {
-    res.status(500).json({ message: error.message });
+    res.status(error.statusCode || 500).json({ message: error.message });
   }
 };
 

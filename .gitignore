@@ -16,6 +16,12 @@ backend/public/uploads/
 *.log
 .DS_Store
 
-# Local Android demo API overrides
+# Local Android demo API overrides & production keystores
 /mobile-customer/.env.local
 /mobile-shopkeeper/.env.local
+**/keystore.properties
+*.keystore
+!**/debug.keystore
+*.jks
+.env.production
+backend/.env.production

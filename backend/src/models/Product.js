@@ -58,6 +58,8 @@ const productSchema = new mongoose.Schema({
   // Retail pricing (in integer paise for default/primary variant)
   mrpPaise: { type: Number, required: true, min: 0 },
   sellingPricePaise: { type: Number, required: true, min: 0 },
+  wholesalePricePaise: { type: Number, default: 0, min: 0 },
+  wholesaleMinQty: { type: Number, default: 0, min: 0 },
   discountPercent: { type: Number, default: 0, min: 0, max: 100 },
   taxRateBps: { type: Number, default: 0, min: 0, max: 2800 }, // 500 = 5% GST
   taxInclusive: { type: Boolean, default: true },
@@ -79,6 +81,7 @@ const productSchema = new mongoose.Schema({
     enum: ['seed', 'manual', 'invoice', 'import', 'voice'],
     default: 'manual'
   },
+  isVerifiedRealInventory: { type: Boolean, default: false },
   isPublished: { type: Boolean, default: true },
   isArchived: { type: Boolean, default: false },
   ratings: { type: Number, default: 4.5, min: 0, max: 5 },
@@ -107,6 +110,10 @@ productSchema.pre('validate', function (next) {
 
   if (!check.valid) {
     return next(new Error(check.reason || 'Prohibited product cannot be saved'));
+  }
+
+  if (this.isNew && this.catalogSource !== 'seed' && this.isVerifiedRealInventory !== true) {
+    this.isVerifiedRealInventory = true;
   }
 
   // Keep selling price <= MRP if MRP is positive
@@ -185,7 +192,14 @@ productSchema.statics.toCustomerDTO = function (doc) {
     numReviews: obj.numReviews ?? 0,
     isTrending: Boolean(obj.isTrending),
     isPopular: Boolean(obj.isPopular),
-    isSampleInventory: obj.catalogSource === 'seed'
+    isSampleInventory: obj.catalogSource === 'seed' && !obj.isVerifiedRealInventory,
+    ...(obj.wholesalePricePaise > 0 && obj.wholesaleMinQty > 0
+      ? {
+          wholesalePricePaise: obj.wholesalePricePaise,
+          wholesaleMinQty: obj.wholesaleMinQty,
+          wholesalePrice: Number((obj.wholesalePricePaise / 100).toFixed(2))
+        }
+      : {})
   };
 };
 

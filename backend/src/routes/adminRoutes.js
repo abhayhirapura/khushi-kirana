@@ -49,7 +49,11 @@ import {
   adminGetAuditLogs,
   adminManageCoupons,
   adminGetProductRequests,
-  adminExportBackup
+  adminExportBackup,
+  adminRestoreBackup,
+  getBusinessReadiness,
+  transitionCatalogToLive,
+  adminVerifyRealProduct
 } from '../controllers/adminController.js';
 import {
   getKhataAccounts,
@@ -98,6 +102,9 @@ router.post('/auth/logout-all', revokeAllSessions);
 
 // Dashboard & Settings
 router.get('/stats', getAdminDashboardStats);
+router.get('/business-readiness', getBusinessReadiness);
+router.post('/catalog/transition-live', requireRoles('owner', 'admin'), transitionCatalogToLive);
+router.post('/products/:id/verify-real', adminVerifyRealProduct);
 router.get('/settings', getStoreSettings);
 router.put('/settings', requireRoles('owner', 'admin'), updateStoreSettings);
 router.put('/delivery-toggle', toggleDeliveryInstant);
@@ -168,6 +175,7 @@ router.post('/coupons', adminManageCoupons);
 router.get('/product-requests', adminGetProductRequests);
 router.get('/audit-logs', adminGetAuditLogs);
 router.get('/backup/export', requireRoles('owner', 'admin'), adminExportBackup);
+router.post('/backup/restore', requireRoles('owner', 'admin'), adminRestoreBackup);
 router.post('/ai-assistant', adminAiAssistant);
 
 export default router;

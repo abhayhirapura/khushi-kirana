@@ -176,9 +176,13 @@ export const listExpenses = async (_req, res) => {
 };
 
 export const createExpense = async (req, res) => {
-  const expense = await Expense.create({ ...req.body, recordedBy: req.user._id });
-  await recordAudit({ actor: req.user, action: 'expense_recorded', entityType: 'Expense', entityId: expense._id, req });
-  res.status(201).json(expense);
+  try {
+    const expense = await Expense.create({ ...req.body, recordedBy: req.user._id });
+    await recordAudit({ actor: req.user, action: 'expense_recorded', entityType: 'Expense', entityId: expense._id, req });
+    res.status(201).json(expense);
+  } catch (error) {
+    res.status(400).json({ message: error.message });
+  }
 };
 
 export const getAccountingReport = async (req, res) => {
