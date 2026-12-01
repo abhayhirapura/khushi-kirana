@@ -6,6 +6,16 @@ import { ALLOWED_CATEGORIES } from '@khushi/shared';
 import MobileAPI from '../services/api';
 import { useMobileStore } from '../context/MobileStoreContext';
 
+const getApiOrigin = () => String(MobileAPI.defaults.baseURL || 'http://127.0.0.1:5001/api/v1').replace(/\/api(\/v1)?\/?$/, '');
+const isRasterImage = (uri?: string) => Boolean(uri && !uri.toLowerCase().endsWith('.svg'));
+const categoryEmoji = (cat = '', sub = '') => {
+  const s = `${cat} ${sub}`.toLowerCase();
+  if (/rice|wheat|atta|flour|dal|pulse|grain/.test(s)) return '🌾';
+  if (/oil|masala|spice|salt|sugar/.test(s)) return '🫙';
+  if (/tea|coffee|snack|namkeen|noodle|dry fruit/.test(s)) return '☕';
+  return '🧴';
+};
+
 export default function HomeScreen({ navigation }: any) {
   const { strings, addToCart, lowBandwidth, storeConfig } = useMobileStore();
   const [products, setProducts] = useState<any[]>([]);
@@ -73,7 +83,16 @@ export default function HomeScreen({ navigation }: any) {
                 style={styles.card}
               >
                 {!lowBandwidth && (
-                  <Image source={{ uri: item.image }} style={styles.thumb} />
+                  isRasterImage(item.image) ? (
+                    <Image
+                      source={{ uri: item.image.startsWith('http') ? item.image : `${getApiOrigin()}${item.image}` }}
+                      style={styles.thumb}
+                    />
+                  ) : (
+                    <View style={[styles.thumb, { justifyContent: 'center', alignItems: 'center', backgroundColor: '#dcfce7' }]}>
+                      <Text style={{ fontSize: 28 }}>{categoryEmoji(item.category, item.subcategory)}</Text>
+                    </View>
+                  )
                 )}
                 <View style={styles.cardBody}>
                   <Text style={styles.catLabel}>{item.subcategory}</Text>

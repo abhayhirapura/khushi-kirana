@@ -383,4 +383,28 @@ describe('Catalog Quality, AI/OCR Formats, Pricing Stress (1,000+ Variants) & Se
     expect(printedAccuracy).toBeGreaterThanOrEqual(0.95);
     expect(hwAccuracy).toBeGreaterThanOrEqual(0.95);
   });
+
+  it('performs real pixel-based image OCR (Sharp preprocess + Tesseract) on a rendered PNG invoice image', async () => {
+    const svgInvoice = `
+      <svg xmlns="http://www.w3.org/2000/svg" width="900" height="360">
+        <rect width="100%" height="100%" fill="#ffffff"/>
+        <text x="40" y="60" font-family="sans-serif" font-size="28" fill="#000000">Supplier: Sharda Traders</text>
+        <text x="40" y="105" font-family="sans-serif" font-size="26" fill="#000000">Invoice No: IMG-771</text>
+        <text x="40" y="170" font-family="sans-serif" font-size="26" fill="#000000">Kali Much Rice 50 kg 75 3750</text>
+        <text x="40" y="230" font-family="sans-serif" font-size="26" fill="#000000">Toor Dal 20 kg 130 2600</text>
+        <text x="40" y="300" font-family="sans-serif" font-size="28" fill="#000000">Total: 6350</text>
+      </svg>`;
+    const invoicePng = await sharp(Buffer.from(svgInvoice)).png().toBuffer();
+
+    const scanRes = await request(app)
+      .post('/api/admin/invoices/scan')
+      .set('Authorization', `Bearer ${ownerToken}`)
+      .field('documentType', 'non_gst_invoice')
+      .attach('file', invoicePng, 'synthetic-invoice.png');
+
+    expect(scanRes.status).toBe(201);
+    expect(scanRes.body.aiProviderUsed).toBe('tesseract_ocr_deterministic');
+    expect(scanRes.body.rawExtractedText?.length).toBeGreaterThan(20);
+    expect(scanRes.body.items?.length).toBeGreaterThanOrEqual(1);
+  }, 30000);
 });

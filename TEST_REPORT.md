@@ -1,4 +1,4 @@
-# Khushi Kirana — Phase 3 Verification & Automated Test Report
+# Khushi Kirana — Phase 4 Verification & Automated Test Report
 
 **Verification Date:** 2026-12-01  
 **Git Branch:** `dev/production-upgrade` (`main` untouched)
@@ -7,7 +7,7 @@
 
 ## 1. Backend Unit, E2E Acceptance, Pricing Stress & Security Suite (`Vitest` + `Supertest` + MongoDB 7.0)
 - **Command:** `npm test --prefix backend`
-- **Result:** **3 Test Files Passed, 24/24 Tests Passed** (`7.83s`)
+- **Result:** **3 Test Files Passed, 25/25 Tests Passed** (`8.41s`)
   1. `tests/shared.unit.test.js` (`10/10` passed):
      - Prohibited category/product blocking across English, Hindi, and Gujarati (including plurals & strict kirana phrase exceptions).
      - Multilingual search expansion (`hi`, `en`, `hi-Latn`, `gu`, 1-edit typos).

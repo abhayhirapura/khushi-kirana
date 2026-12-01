@@ -126,11 +126,16 @@ async function run() {
     await page.evaluate(() => fetch('/api/products?page=1&limit=24').then((r) => r.json()));
     results.performance.productsApiMs = Date.now() - tApiStart;
 
-    // Verify ZERO admin links in customer UI
+    // Verify ZERO admin links in customer UI & valid Customer APK download button when APK exists
     const adminHrefCount = await page.locator('a[href*="/admin"]').count();
     const adminTextCount = await page.getByText(/Admin Dashboard/i).count();
     if (adminHrefCount !== 0 || adminTextCount !== 0) throw new Error('Admin link leaked into customer storefront!');
-    results.assertions.push('No admin links in customer web');
+    if (fs.existsSync(path.join(ROOT, 'artifacts/apk/khushi-kirana-customer.apk'))) {
+      await page.waitForSelector('a[href="/downloads/khushi-kirana-customer.apk"]', { timeout: 5000 });
+    }
+    const shopkeeperApkLinks = await page.locator('a[href*="shopkeeper"]').count();
+    if (shopkeeperApkLinks !== 0) throw new Error('Shopkeeper APK leaked publicly!');
+    results.assertions.push('No admin links in customer web & safe customer APK download verified');
 
     // Verify zero broken images on storefront
     const brokenOnHome = await page.evaluate(() => {

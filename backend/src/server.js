@@ -1,4 +1,5 @@
 import http from 'http';
+import fs from 'fs';
 import express from 'express';
 import compression from 'compression';
 import cors from 'cors';
@@ -91,6 +92,12 @@ export function createApp() {
   const __dirname = path.dirname(__filename);
   app.use('/images', express.static(path.join(__dirname, '../public/images'), { maxAge: '7d' }));
   app.use('/uploads', express.static(path.join(__dirname, '../public/uploads'), { maxAge: '7d' }));
+  app.get('/downloads/khushi-kirana-customer.apk', (_req, res, next) => {
+    const customerApkPath = path.resolve(__dirname, '../../artifacts/apk/khushi-kirana-customer.apk');
+    if (!fs.existsSync(customerApkPath)) return next();
+    res.setHeader('Content-Type', 'application/vnd.android.package-archive');
+    return res.download(customerApkPath, 'khushi-kirana-customer.apk');
+  });
 
   // Serve customer frontend static assets in production
   if (config.nodeEnv === 'production') {
@@ -138,7 +145,7 @@ if (isDirectExecution) {
     socket.on('join:storefront', () => { socket.join('storefront'); });
   });
 
-  server.listen(config.port, () => {
+  server.listen(config.port, process.env.HOST || undefined, () => {
     console.log(`Khushi Kirana API v2 running in ${config.nodeEnv} mode on port ${config.port}`);
   });
 }

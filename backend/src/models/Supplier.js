@@ -60,6 +60,7 @@ const supplierInvoiceSchema = new mongoose.Schema({
   documentHash: { type: String, index: true },
   originalFileName: { type: String },
   originalFilePath: { type: String },
+  aiProviderUsed: { type: String, default: 'local_ocr_deterministic' },
   rawExtractedText: { type: String },
   items: [invoiceLineSchema],
   declaredSubtotalPaise: { type: Number, default: 0 },

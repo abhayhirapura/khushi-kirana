@@ -536,6 +536,7 @@ export async function processSupplierDocument({
     invoiceDate: invoiceDate || new Date(),
     documentHash,
     originalFileName: fileName,
+    aiProviderUsed: providerUsed,
     rawExtractedText: extractedText,
     items: enrichedItems,
     declaredSubtotalPaise: computedSubtotalPaise,

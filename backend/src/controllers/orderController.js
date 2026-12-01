@@ -1,4 +1,7 @@
 import crypto from 'crypto';
+import fs from 'fs';
+import path from 'path';
+import { fileURLToPath } from 'url';
 import {
   calculateLineTax,
   isValidFulfillmentTransition
@@ -17,6 +20,8 @@ import { recordAudit } from '../services/auditService.js';
 
 export const getPublicStoreConfig = async (_req, res) => {
   const settings = await StoreSettings.getSingleton();
+  const __dir = path.dirname(fileURLToPath(import.meta.url));
+  const customerApkExists = fs.existsSync(path.resolve(__dir, '../../../artifacts/apk/khushi-kirana-customer.apk'));
   res.json({
     storeName: settings.storeName,
     taglineHi: settings.taglineHi,
@@ -37,7 +42,7 @@ export const getPublicStoreConfig = async (_req, res) => {
       serviceablePincodes: settings.deliveryConfig?.serviceablePincodes || [],
       slots: settings.deliveryConfig?.slots || []
     },
-    apkDownloadUrl: settings.apkDownloadUrl || ''
+    apkDownloadUrl: settings.apkDownloadUrl || (customerApkExists ? '/downloads/khushi-kirana-customer.apk' : '')
   });
 };
 

@@ -66,7 +66,24 @@ export default function App() {
   return (
     <SafeAreaProvider>
       <NavigationContainer>
-        <Tab.Navigator screenOptions={{ headerStyle: { backgroundColor: '#064e3b' }, headerTintColor: '#fff', tabBarActiveTintColor: '#065f46' }}>
+        <Tab.Navigator
+          screenOptions={({ route }) => ({
+            headerStyle: { backgroundColor: '#064e3b' },
+            headerTintColor: '#fff',
+            tabBarActiveTintColor: '#065f46',
+            tabBarStyle: { height: 64, paddingBottom: 8, paddingTop: 4 },
+            tabBarIcon: ({ focused }) => {
+              const icons: Record<string, string> = {
+                Orders: '📦',
+                POS: '🧾',
+                Stock: '🏪',
+                Scan: '📷',
+                Business: '💼'
+              };
+              return <Text style={{ fontSize: focused ? 20 : 18 }}>{icons[route.name] || '•'}</Text>;
+            }
+          })}
+        >
           <Tab.Screen name="Orders" component={OrdersScreen} options={{ title: 'नए ऑर्डर' }} />
           <Tab.Screen name="POS" component={PosScreen} options={{ title: 'POS बिल' }} />
           <Tab.Screen name="Stock" component={ProductsInventoryScreen} options={{ title: 'सामान' }} />

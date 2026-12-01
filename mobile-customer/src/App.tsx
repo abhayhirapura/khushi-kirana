@@ -1,4 +1,5 @@
 import React from 'react';
+import { Text } from 'react-native';
 import { NavigationContainer } from '@react-navigation/native';
 import { createBottomTabNavigator } from '@react-navigation/bottom-tabs';
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
@@ -35,12 +36,22 @@ function Tabs() {
 
   return (
     <Tab.Navigator
-      screenOptions={{
+      screenOptions={({ route }) => ({
         headerStyle: { backgroundColor: '#15803d' },
         headerTintColor: '#fff',
         tabBarActiveTintColor: '#15803d',
-        tabBarStyle: { height: 62, paddingBottom: 8 }
-      }}
+        tabBarStyle: { height: 64, paddingBottom: 8, paddingTop: 4 },
+        tabBarIcon: ({ focused }) => {
+          const icons: Record<string, string> = {
+            Shop: '🛒',
+            Helper: '✨',
+            Basket: '🧺',
+            Orders: '📦',
+            Account: '👤'
+          };
+          return <Text style={{ fontSize: focused ? 20 : 18 }}>{icons[route.name] || '•'}</Text>;
+        }
+      })}
     >
       <Tab.Screen name="Shop" component={ShopNavigator} options={{ headerShown: false, title: strings.brandName }} />
       <Tab.Screen name="Helper" component={AiAssistantScreen} options={{ title: strings.aiAssistant }} />

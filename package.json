@@ -10,6 +10,7 @@
     "dev:frontend": "npm run dev --prefix frontend",
     "dev:admin": "npm run dev --prefix admin-web",
     "dev": "npx concurrently \"npm run dev:backend\" \"npm run dev:frontend\" \"npm run dev:admin\"",
+    "dev:lan": "node scripts/dev-lan.mjs",
     "test": "npm test --prefix backend",
     "seed": "npm run data:import --prefix backend",
     "seed:destroy": "npm run data:destroy --prefix backend"

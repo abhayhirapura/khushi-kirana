@@ -25,6 +25,6 @@ Status Legend: `Not started` | `In progress` | `Implemented` | `Tested` | `Block
 | F19 | AI Auto-Pilot Mode & Configurable Automation | Tested | Individual toggles in `StoreSettings` & `admin-web` verified |
 | F20 | Customer Web App Redesign (Accessible, Village-Friendly, Offline Cart) | Tested | Production build + Playwright Chromium E2E across 320px-desktop viewports |
 | F21 | Private Shopkeeper Web App (Simple & Advanced Modes) | Tested | Production build + Playwright Chromium E2E Simple & Advanced modes verified |
-| F22 | React Native Expo Customer & Shopkeeper Apps | Tested (TS/Metro `.hbc`) / Blocked (APK Binary) | `tsc --noEmit` (0 errors), `3/3` runtime tests each, Android Hermes `.hbc` (`2.25 MB` & `2.17 MB`); native APK blocked by missing JDK 17 / EAS |
-| F23 | Automated Test Suite | Tested | 24/24 Vitest unit + Supertest/MongoDB E2E + 14/14 Playwright Chromium E2E + 6/6 mobile runtime tests passing |
+| F22 | React Native Expo Customer & Shopkeeper Apps | Tested (Emulator + Release APKs) | Customer (`59 MB`) & Shopkeeper (`79 MB`) APKs built via Gradle + OpenJDK 17, verified `apksigner` v2, installed & launched on `emulator-5554` (`native-android-smoke.mjs`); Play Store signing & iOS IPA require external certs |
+| F23 | Automated Test Suite | Tested | 25/25 Vitest + 14/14 Playwright Chromium E2E + 6/6 mobile runtime tests + emulator smoke test passing |
 | F24 | DevOps, OpenAPI Docs, CI/CD, Security & Media Compression | Tested | `.github/workflows/ci.yml`, `docker-compose.yml`, OpenAPI `/api/docs`, SSE real-time sync, compression, Sharp WebP upload verified |

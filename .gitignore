@@ -12,5 +12,10 @@ frontend/.env
 admin-web/.env
 artifacts/
 backend/public/uploads/
+*.traineddata
 *.log
 .DS_Store
+
+# Local Android demo API overrides
+/mobile-customer/.env.local
+/mobile-shopkeeper/.env.local
