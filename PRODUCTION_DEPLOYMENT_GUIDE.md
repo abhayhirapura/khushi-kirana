@@ -1,95 +1,62 @@
-# Khushi Kirana — Production Deployment Guide (24/7 Cloud Setup)
+# Khushi Kirana — Zero-Recurring-Cost Free Cloud Deployment Guide
 
-This guide covers deploying **Khushi Kirana** to permanent HTTPS cloud hosting so the customer website, private shopkeeper portal, API, and mobile apps run **24/7 even when your MacBook is completely switched off**.
+This guide configures **Khushi Kirana** to run 100% independently of the developer's MacBook using **verified ₹0/month free-tier infrastructure** with HTTPS certificates, provider subdomains, persistent product images, encrypted off-site backups, and direct APK distribution.
 
-> **Important Guardrail:** Do NOT activate `PAYMENT_MODE=live`, deploy publicly, or publish sample demo items as real shop stock until Anil Singh provides real merchant UPI/inventory values and authorizes go-live.
-
----
-
-## 1. Most Affordable Reliable Always-On Architecture
-
-| Layer | Recommended Provider | Why It Was Selected |
-| :--- | :--- | :--- |
-| **Customer Website** (`frontend/`) | **Cloudflare Pages** (Free Tier) | Explicit commercial use permitted at **$0/mo**, unlimited bandwidth, auto HTTPS SSL, SPA routing via [`frontend/public/_redirects`](file:///Users/arjunsinghrajawat/Desktop/khushi/frontend/public/_redirects). |
-| **Private Shopkeeper Portal** (`admin-web/`) | **Cloudflare Pages** (`portal.yourdomain`) | Private domain with `X-Robots-Tag: noindex, nofollow` & `X-Frame-Options: DENY` via [`admin-web/public/_headers`](file:///Users/arjunsinghrajawat/Desktop/khushi/admin-web/public/_headers) and [`admin-web/netlify.toml`](file:///Users/arjunsinghrajawat/Desktop/khushi/admin-web/netlify.toml). |
-| **Backend API & SSE** (`backend/`) | **Render Starter** ($7/mo) + **2 GB Persistent Disk** ($0.50/mo) | Always-on (zero cold-start sleep when MacBook is off); declared in [`render.yaml`](file:///Users/arjunsinghrajawat/Desktop/khushi/render.yaml). Alternative: ₹500–₹700/mo Ubuntu VPS (Hetzner/DigitalOcean) with PM2 + Nginx. |
-| **MongoDB Database** | **MongoDB Atlas M0** ($0 pilot) -> **Atlas Flex** ($8+/mo growth) | Hosted in `ap-south-1` (Mumbai) for fast Lahar latency; automatic Atlas backups on Flex tier. |
-| **Persistent Images & Backups** | **Render Disk (`/var/data/uploads`)** + optional **Cloudinary / Cloudflare R2** | `UPLOAD_DIR=/var/data/uploads` and `BACKUP_DIR=/var/data/uploads/backups` survive container rebuilds/restarts; weekly off-site JSON snapshots downloadable or syncable to Cloudflare R2 (10 GB free). |
-| **Health Monitoring** | **UptimeRobot / BetterStack** (Free 5-min ping) | Monitor `https://api.yourdomain/api/v1/health` (returns HTTP `200` with `db: "connected"`, or HTTP `503` if MongoDB disconnects in production). |
-| **Android Apps** | **Signed HTTPS APKs / Play Store AABs** | Built via [`scripts/build-prod-android.sh`](file:///Users/arjunsinghrajawat/Desktop/khushi/scripts/build-prod-android.sh) using `-PprodRelease=true` (`khushi_network_security_strict.xml`, HTTPS only). |
+> **Important Guardrails:**
+> - **Do NOT enable fake keep-alive cron pings** against Render Free (respect provider terms; free-tier cold start after 15 mins idle takes ~50s on first wakeup).
+> - Keep `PAYMENT_MODE=test` until Anil Singh provides real merchant UPI/bank confirmation; Direct Merchant UPI (`upi_direct`) and Cash at Pickup operate immediately at **0% gateway fee**.
+> - Keep `demo_preview` inventory isolated until real shop prices and quantities are verified.
 
 ---
 
-## 2. Exact Backend Production Environment Variables (`backend/.env.production.example`)
+## 1. Selected ₹0/Month Free-Tier Stack (2026 Verified)
 
-[`env.js`](file:///Users/arjunsinghrajawat/Desktop/khushi/backend/src/config/env.js) (`validateProductionConfig`) **refuses to boot** in `NODE_ENV=production` if secrets, Atlas DB, or production origins are missing or contain `localhost`/`127.0.0.1`:
-
-```env
-NODE_ENV=production
-PORT=5001
-HOST=0.0.0.0
-
-# Database (MongoDB Atlas Mumbai ap-south-1)
-MONGODB_URI=mongodb+srv://<user>:<password>@<cluster>.mongodb.net/khushi_kirana_prod?retryWrites=true&w=majority
-
-# Mandatory Strong Secrets (32+ chars random; `openssl rand -hex 32`)
-JWT_SECRET=<GENERATE_64_CHAR_HEX>
-ADMIN_BOOTSTRAP_SECRET=<GENERATE_STRONG_ONE_TIME_SECRET>
-
-# Exact HTTPS Origins (must NOT contain localhost or 127.0.0.1)
-CUSTOMER_APP_ORIGINS=https://khushikirana.in,https://www.khushikirana.in
-ADMIN_APP_ORIGINS=https://portal.khushikirana.in
-
-# Persistent Disk Paths & Automated Backup Cadence
-UPLOAD_DIR=/var/data/uploads
-BACKUP_DIR=/var/data/uploads/backups
-BACKUP_INTERVAL_MS=86400000
-CLOUDINARY_URL=
-
-# Keep test until owner authorizes live Razorpay KYC; Direct Merchant UPI works without Razorpay live mode
-PAYMENT_MODE=test
-# RAZORPAY_KEY_ID=
-# RAZORPAY_KEY_SECRET=
-# RAZORPAY_WEBHOOK_SECRET=
-
-# OTP SMS Provider in production (`msg91` or `twilio`)
-OTP_PROVIDER=msg91
-# MSG91_AUTH_KEY=
-# MSG91_TEMPLATE_ID=
-
-# Customer APK direct download link (version endpoint: GET /api/v1/app/version)
-APK_DOWNLOAD_URL=https://api.khushikirana.in/downloads/khushi-kirana-customer.apk
-```
+| Component | Provider & Free Tier | Commercial Terms | Free Limits & Caveats |
+| :--- | :--- | :--- | :--- |
+| **Customer Website** (`frontend/`) | **Cloudflare Pages Free** (`*.pages.dev`) | Commercial use explicitly allowed; no credit card required | Unlimited bandwidth & sites; 500 builds/month; SPA rewrite in [`frontend/public/_redirects`](file:///Users/arjunsinghrajawat/Desktop/khushi/frontend/public/_redirects). |
+| **Private Shopkeeper Portal** (`admin-web/`) | **Cloudflare Pages Free** (`*.pages.dev`) | Commercial use explicitly allowed | Private unlinked subdomain with `noindex, nofollow` & `X-Frame-Options: DENY` via [`admin-web/public/_headers`](file:///Users/arjunsinghrajawat/Desktop/khushi/admin-web/public/_headers). |
+| **Backend API & SSE** (`backend/`) | **Render Free Web Service** (`*.onrender.com`) | Allowed for preview/pilot; official note advises paid Starter ($7/mo) for heavy production SLA | 750 instance hrs/mo, 512 MB RAM, **sleeps after 15 min inactivity (~50s cold start)**, **ephemeral disk** (resets on redeploy/sleep). |
+| **MongoDB Database** | **MongoDB Atlas M0 Free** (`ap-south-1` Mumbai) | Allowed for startup/pilot | **512 MB** hard storage cap, shared RAM/CPU, max **500** concurrent connections, **no Atlas automated cloud backups** on M0. |
+| **Product Images & QR Photos** | **Cloudinary Free** (`CLOUDINARY_URL`) | Commercial production allowed; no credit card required | **25 monthly credits** (~1 credit = 1 GB storage or 1 GB delivery or 1,000 transforms); pauses delivery if exhausted rather than surprise-billing. |
+| **Off-Site Database Backups** | **AES-256-GCM Encrypted** snapshots pushed to **Cloudinary Raw (`type: authenticated`)** or **Private GitHub Repo** + **Manual Owner JSON Download** | Zero cost; no credit card required | Backs up all **18 MongoDB collections** (`StoreSettings`, `Product`, `User`, `Supplier`, `SupplierInvoice`, `PurchaseOrder`, `PricingRule`, `Coupon`, `Order`, `Expense`, `KhataLedgerEntry`, `InventoryBatch`, `StockMovement`, `PosShift`, `PaymentTransaction`, `Refund`, `WebhookEvent`, `AuditLog`). |
+| **Customer APK Hosting** | **GitHub Releases Free** (`APK_DOWNLOAD_URL`) | Free public release assets up to 2 GB | Avoids Cloudflare Pages' 25 MiB per-file limit (`khushi-kirana-customer.apk` is ~63–66 MB) and survives Render Free restarts. |
 
 ---
 
-## 3. Step-by-Step Deployment Checklist
+## 2. Authentication, Recovery & Notifications Without Paid SMS
 
-### Step 1: Provision MongoDB Atlas (`ap-south-1` Mumbai)
-1. Create Atlas M0 cluster (`$0`) or Atlas Flex (`~$8+/mo`) in Mumbai.
-2. Create DB user `khushi_api` with strong password and allow Render egress IPs (or restricted VPC/CIDR).
+- **Customers (`frontend` & `mobile-customer` APK):** Because SMS OTP gateways require TRAI DLT (~₹5,900) + per-SMS charges, both the web login ([`Login.jsx`](file:///Users/arjunsinghrajawat/Desktop/khushi/frontend/src/pages/Login.jsx)) and mobile Account screen ([`AccountScreen.tsx`](file:///Users/arjunsinghrajawat/Desktop/khushi/mobile-customer/src/screens/AccountScreen.tsx)) inspect `/api/v1/orders/store-config` (`authCapabilities.otpSmsEnabled`) and automatically default to **Free Phone/Email + Password Sign-In and Registration** (`POST /api/v1/auth/register` & `/login`) when SMS is disabled (`OTP_PROVIDER=dev`).
+- **Owner & Shopkeeper Recovery:** Without SMS, [`authController.js`](file:///Users/arjunsinghrajawat/Desktop/khushi/backend/src/controllers/authController.js) supports cryptographic recovery via **Authenticator App TOTP (`totpCode`)** (recommended: enable free 2FA in portal!) or one-time host **`ADMIN_BOOTSTRAP_SECRET`**.
+- **Notifications & WhatsApp:** In-app notification feeds + SSE realtime updates work at ₹0; customer WhatsApp support uses standard `https://wa.me/919329341756` click-to-chat (₹0, no Meta Business API bill).
 
-### Step 2: Deploy Backend on Render (`render.yaml`)
-1. Connect Git repo -> select [`render.yaml`](file:///Users/arjunsinghrajawat/Desktop/khushi/render.yaml).
-2. Add `MONGODB_URI` (and `MSG91_AUTH_KEY` / `MSG91_TEMPLATE_ID` once DLT approved) in Render Secret Env Vars.
-3. Confirm Persistent Disk mounts at `/var/data/uploads` with `UPLOAD_DIR=/var/data/uploads` and `BACKUP_DIR=/var/data/uploads/backups`.
-4. Verify `GET https://api.yourdomain/api/v1/health` returns `{ status: "ok", db: "connected", storage: "persistent_disk", backupDirConfigured: true }`.
-5. Initialize the single Owner login once via `POST /api/v1/admin/auth/bootstrap-owner` (header `x-admin-bootstrap-secret`), then configure Lahar `StoreSettings` (real inventory onboarding stays in `demo_preview` until shop verification).
+---
 
-### Step 3: Deploy Customer & Admin Web Frontends (Cloudflare Pages)
-1. **Customer Project (`frontend`):** Build command `npm install --prefix packages/shared && npm install --prefix frontend && npm run build --prefix frontend`, output dir `frontend/dist`, env var `VITE_API_URL=https://api.yourdomain/api/v1`.
-2. **Private Admin Project (`admin-web`):** Separate project on private subdomain (`portal.yourdomain`), build command `npm install --prefix packages/shared && npm install --prefix admin-web && npm run build --prefix admin-web`, output dir `admin-web/dist`, env var `VITE_API_URL=https://api.yourdomain/api/v1`.
+## 3. Exact Free Cloud Deployment Steps
 
-### Step 4: Production Android Keystores, Signing & App Updates
-1. Generate private release keystores offline using Java `keytool` (one for Customer app, one for Shopkeeper app — store backups securely offline; `.gitignore` blocks all `*.keystore` and `keystore.properties` files from Git):
+### Step 1: Client-Owned Free Accounts Setup
+1. **MongoDB Atlas** -> Create free **M0 cluster** in `ap-south-1 (Mumbai)` -> create DB user `khushi_api` -> allow access (`0.0.0.0/0` temporary or Render IPs) -> copy `MONGODB_URI`.
+2. **Cloudinary** -> Create free account (no card) -> copy **API Environment variable** `cloudinary://API_KEY:API_SECRET@CLOUD_NAME`.
+3. **Render** -> Connect repository via [`render.yaml`](file:///Users/arjunsinghrajawat/Desktop/khushi/render.yaml) (`plan: free`). Set secret env vars:
+   - `MONGODB_URI`, `CLOUDINARY_URL`
+   - `CUSTOMER_APP_ORIGINS=https://<customer-pages>.pages.dev`
+   - `ADMIN_APP_ORIGINS=https://<admin-pages>.pages.dev`
+   - `APK_DOWNLOAD_URL=https://github.com/<owner>/<repo>/releases/download/v2.0.0/khushi-kirana-customer.apk`
+   - Optional extra backup target: `BACKUP_GITHUB_REPO` (`owner/private-backups-repo`) + fine-grained PAT `BACKUP_GITHUB_TOKEN`.
+   - `PAYMENT_MODE=test`, `OTP_PROVIDER=dev`. (`JWT_SECRET`, `ADMIN_BOOTSTRAP_SECRET`, `BACKUP_ENCRYPTION_KEY` auto-generate cleanly).
+4. **Cloudflare Pages** (2 separate projects from the same repo):
+   - **Customer Web:** Root `.`, Build `npm install --prefix packages/shared && npm install --prefix frontend && npm run build --prefix frontend`, Output `frontend/dist`, Env `VITE_API_URL=https://<render-app>.onrender.com/api/v1`.
+   - **Shopkeeper Portal (Private):** Root `.`, Build `npm install --prefix packages/shared && npm install --prefix admin-web && npm run build --prefix admin-web`, Output `admin-web/dist`, Env `VITE_API_URL=https://<render-app>.onrender.com/api/v1`.
+5. **Initialize Owner Once:** Call `POST https://<render-app>.onrender.com/api/v1/admin/auth/bootstrap-owner` with header `x-admin-bootstrap-secret` -> log in to Shopkeeper Portal -> **enable 2FA** immediately!
+
+### Step 2: Signed HTTPS Production Android APKs
+1. Generate private release keystores locally (kept offline outside Git):
    ```bash
    keytool -genkey -v -keystore mobile-customer/android/app/khushi-release.keystore -alias khushi-key -keyalg RSA -keysize 2048 -validity 10000
    keytool -genkey -v -keystore mobile-shopkeeper/android/app/khushi-shopkeeper-release.keystore -alias khushi-shopkeeper-key -keyalg RSA -keysize 2048 -validity 10000
    ```
-2. Copy [`mobile-customer/android/keystore.properties.example`](file:///Users/arjunsinghrajawat/Desktop/khushi/mobile-customer/android/keystore.properties.example) and [`mobile-shopkeeper/android/keystore.properties.example`](file:///Users/arjunsinghrajawat/Desktop/khushi/mobile-shopkeeper/android/keystore.properties.example) to `keystore.properties` with actual passwords.
-3. Build HTTPS-strict signed APKs & Play Store AAB bundles:
+2. Fill `mobile-customer/android/keystore.properties` & `mobile-shopkeeper/android/keystore.properties` (from `.example`).
+3. Run:
    ```bash
-   PROD_API_URL=https://api.yourdomain/api/v1 bash ./scripts/build-prod-android.sh
+   PROD_API_URL=https://<render-app>.onrender.com/api/v1 bash ./scripts/build-prod-android.sh
    ```
-   - `build.gradle` fails immediately if `-PprodRelease=true` is run without `keystore.properties` (cannot accidentally sign with `debug.keystore`).
-4. **Application Updates Procedure:** Bump `versionCode` (+1) and `versionName` in `mobile-*/android/app/build.gradle`, rebuild via `build-prod-android.sh`, upload `.aab` to Google Play Console (or update `khushi-kirana-customer.apk` + `APK_DOWNLOAD_URL`), and update version metadata in [`server.js`](file:///Users/arjunsinghrajawat/Desktop/khushi/backend/src/server.js) (`/api/v1/app/version`).
+4. Upload `khushi-kirana-customer-prod.apk` (renamed `khushi-kirana-customer.apk`) to GitHub Release `v2.0.0` (matching `APK_DOWNLOAD_URL`), and install `khushi-kirana-shopkeeper-prod.apk` directly on the shopkeeper's Android phone only (**keep shopkeeper APK private**).

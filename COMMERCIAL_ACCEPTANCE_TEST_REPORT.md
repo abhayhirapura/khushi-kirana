@@ -10,15 +10,15 @@
 
 | Suite | Scope | Exact Result |
 | :--- | :--- | :--- |
-| **`npm test --prefix backend`** | Backend Unit + E2E + Stress + Simulation + Production Guardrails + 18 Commercial Scenarios + Backup Wipe/Restore | **PASS — 6/6 files, 38/38 tests (`18.73s`)** |
-| **`node tests/browser-e2e.mjs`** | Playwright Chromium end-to-end customer & shopkeeper flows (`320px–768px`, 4 languages, images, console/network errors) | **PASS — 18/18 assertions**, `0` console/page/network/image errors, `0` horizontal overflow, load `1625ms`, API `41ms` |
+| **`npm test --prefix backend`** | Backend Unit + E2E + Stress + Simulation + Production Guardrails + 18 Commercial Scenarios + 18-Collection Encrypted Backup Wipe/Restore + Free TOTP Recovery | **PASS — 6/6 files, 38/38 tests (`19.22s`)** |
+| **`node tests/browser-e2e.mjs`** | Playwright Chromium end-to-end customer & shopkeeper flows (`320px–768px`, 4 languages, images, console/network errors) | **PASS — 18/18 assertions**, `0` console/page/network/image errors, `0` horizontal overflow, load `2255ms`, API `56ms` |
 | **`node tests/autonomous-full-qa.mjs`** | Isolated full cross-app stack + HTTP APK download SHA-256 + SSE + stock race concurrency + Lahar DB preservation | **PASS — 0 failures** (`connected`, `store:config`, `product:updated`, `notification`, `order:new` observed) |
-| **`npm run build --prefix frontend`** | Customer Web production Vite 7.3.8 bundle | **PASS (`1.49s`)** |
-| **`npm run build --prefix admin-web`** | Shopkeeper Portal production Vite 7.3.8 bundle | **PASS (`1.64s`)** |
+| **`npm run build --prefix frontend`** | Customer Web production Vite 7.3.8 bundle | **PASS (`1.66s`)** |
+| **`npm run build --prefix admin-web`** | Shopkeeper Portal production Vite 7.3.8 bundle | **PASS (`1.52s`)** |
 | **`npx tsc --noEmit`** (`mobile-customer` & `mobile-shopkeeper`) | TypeScript compilation across both React Native apps | **PASS — 0 errors** |
 | **`npm test`** (`mobile-customer` & `mobile-shopkeeper`) | Shared mobile runtime logic tests | **PASS — 3/3 & 3/3 passed** |
-| **Android Signing Guard & LAN Release APKs** | Fail-closed `-PprodRelease=true` keystore check (`PROD_SIGNING_GUARD_VERIFIED`) + LAN APKs (`192.168.31.242:5001/api/v1`) | **PASS — Customer APK `66,130,297` bytes; Shopkeeper APK `87,121,891` bytes** |
-| **`node tests/native-android-smoke.mjs`** | Real Android Emulator (`Medium_Phone_API_36.1`) with `adbReverseActive: false`, HTTP APK download SHA-256 & UIAutomator tests | **PASS — 6 emulator screenshots saved** (`ecb21797...` SHA-256 verified) |
+| **Android Signing Guard & LAN Release APKs** | Fail-closed `-PprodRelease=true` keystore check (`PROD_SIGNING_GUARD_VERIFIED`) + LAN APKs (`192.168.31.242:5001/api/v1`) | **PASS — Customer APK `66,131,573` bytes; Shopkeeper APK `87,121,891` bytes** |
+| **`node tests/native-android-smoke.mjs`** | Real Android Emulator (`Medium_Phone_API_36.1`) with `adbReverseActive: false`, HTTP APK download SHA-256 & UIAutomator tests | **PASS — 6 emulator screenshots saved** (`70d6d961...` SHA-256 verified) |
 
 ---
 

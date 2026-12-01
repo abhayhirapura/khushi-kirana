@@ -2,24 +2,16 @@ services:
   - type: web
     name: khushi-kirana-api
     env: node
-    plan: starter
+    plan: free
     region: singapore
     buildCommand: npm install --prefix packages/shared && npm install --prefix backend
     startCommand: node backend/src/server.js
-    healthCheckPath: /api/health
-    disk:
-      name: khushi-uploads
-      mountPath: /var/data/uploads
-      sizeGB: 1
+    healthCheckPath: /api/v1/health
     envVars:
       - key: NODE_ENV
         value: production
       - key: PORT
         value: 5001
-      - key: UPLOAD_DIR
-        value: /var/data/uploads
-      - key: BACKUP_DIR
-        value: /var/data/uploads/backups
       - key: MONGODB_URI
         sync: false
       - key: JWT_SECRET
@@ -27,14 +19,22 @@ services:
       - key: ADMIN_BOOTSTRAP_SECRET
         generateValue: true
       - key: CUSTOMER_APP_ORIGINS
-        value: https://khushikirana.in,https://www.khushikirana.in
+        sync: false
       - key: ADMIN_APP_ORIGINS
-        value: https://portal.khushikirana.in
+        sync: false
       - key: PAYMENT_MODE
         value: test
       - key: AI_PROVIDER
         value: deterministic
       - key: OTP_PROVIDER
-        value: msg91
+        value: dev
       - key: CLOUDINARY_URL
+        sync: false
+      - key: BACKUP_ENCRYPTION_KEY
+        generateValue: true
+      - key: BACKUP_GITHUB_REPO
+        sync: false
+      - key: BACKUP_GITHUB_TOKEN
+        sync: false
+      - key: APK_DOWNLOAD_URL
         sync: false
