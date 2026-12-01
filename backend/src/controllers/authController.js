@@ -579,8 +579,25 @@ export const requestAdminPasswordRecovery = async (req, res) => {
     // Avoid leaking account existence unless test/dev helper
     if (!user || !user.isActive) {
       return res.json({
-        message: 'If a matching active shopkeeper account exists, a recovery OTP has been generated.',
-        deliveryChannel: 'mock_console'
+        message: 'If a matching active shopkeeper account exists, follow the available recovery method.',
+        deliveryChannel: 'none'
+      });
+    }
+
+    const smsStatus = getSmsProviderStatus();
+    if (config.nodeEnv === 'production' && !smsStatus.externalSmsActive) {
+      const availableMethods = [
+        user.twoFactorEnabled && user.twoFactorSecret ? 'totp_2fa' : null,
+        config.adminBootstrapSecret ? 'bootstrap_secret' : null
+      ].filter(Boolean);
+
+      return res.json({
+        message: availableMethods.includes('totp_2fa')
+          ? 'SMS gateway is disabled on free tier. Reset password below using your 6-digit Authenticator 2FA code.'
+          : 'SMS gateway is disabled on free tier. Use your Authenticator 2FA code (if enabled) or host ADMIN_BOOTSTRAP_SECRET.',
+        deliveryChannel: 'free_cryptographic_recovery',
+        availableMethods,
+        requires2FA: Boolean(user.twoFactorEnabled)
       });
     }
 
@@ -590,7 +607,7 @@ export const requestAdminPasswordRecovery = async (req, res) => {
     user.otpAttempts = 0;
     await user.save();
 
-    const smsResult = user.phone
+    const smsResult = user.phone && smsStatus.externalSmsActive
       ? await dispatchOtpSms({ phone: user.phone, otp })
       : { deliveredVia: 'console_recovery' };
 
@@ -618,30 +635,42 @@ export const requestAdminPasswordRecovery = async (req, res) => {
 
 export const confirmAdminPasswordRecovery = async (req, res) => {
   try {
-    const { email, phone, otp, newPassword } = req.body;
+    const { email, phone, otp, totpCode, recoverySecret, newPassword } = req.body;
     const cleanPhone = phone ? String(phone).replace(/\D/g, '').slice(-10) : '';
     const identifier = email
       ? { email: String(email).trim().toLowerCase() }
       : cleanPhone
         ? { phone: cleanPhone }
         : null;
-    if (!identifier || !otp || !newPassword || String(newPassword).length < 8) {
-      return res.status(400).json({ message: 'Valid contact, recovery OTP, and new password (min 8 chars) are required' });
+    if (!identifier || !newPassword || String(newPassword).length < 8) {
+      return res.status(400).json({ message: 'Valid contact and new password (min 8 chars) are required' });
     }
 
     const user = await User.findOne({ ...identifier, role: { $in: ADMIN_ROLES } });
-    if (!user || !user.otpHash || !user.otpExpiresAt || user.otpExpiresAt < new Date()) {
-      return res.status(400).json({ message: 'Invalid or expired recovery OTP. Request a new code.' });
+    if (!user || !user.isActive) {
+      return res.status(400).json({ message: 'Account not found or inactive' });
     }
     if ((user.otpAttempts || 0) >= 5) {
-      return res.status(429).json({ message: 'Too many invalid recovery attempts. Request a new OTP.' });
+      return res.status(429).json({ message: 'Too many invalid recovery attempts. Wait before trying again.' });
     }
 
-    const hash = crypto.createHash('sha256').update(String(otp).trim()).digest('hex');
-    if (hash !== user.otpHash) {
+    let verifiedMethod = '';
+    const secretCandidate = String(recoverySecret || req.headers['x-admin-bootstrap-secret'] || '');
+    if (config.adminBootstrapSecret && secretCandidate && secretCandidate === config.adminBootstrapSecret) {
+      verifiedMethod = 'bootstrap_secret';
+    } else if (user.twoFactorEnabled && user.twoFactorSecret && totpCode && verifyTotpCode(user.twoFactorSecret, totpCode)) {
+      verifiedMethod = 'totp_2fa';
+    } else if (otp && user.otpHash && user.otpExpiresAt && user.otpExpiresAt >= new Date()) {
+      const hash = crypto.createHash('sha256').update(String(otp).trim()).digest('hex');
+      if (hash === user.otpHash) {
+        verifiedMethod = 'otp';
+      }
+    }
+
+    if (!verifiedMethod) {
       user.otpAttempts = (user.otpAttempts || 0) + 1;
       await user.save();
-      return res.status(401).json({ message: 'Incorrect recovery OTP' });
+      return res.status(401).json({ message: 'Invalid or expired recovery OTP, 2FA code, or recovery secret' });
     }
 
     user.password = String(newPassword);
@@ -658,6 +687,7 @@ export const confirmAdminPasswordRecovery = async (req, res) => {
       action: 'admin_password_recovered',
       entityType: 'User',
       entityId: user._id,
+      after: { verifiedMethod },
       req
     });
 

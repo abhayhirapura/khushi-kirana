@@ -216,20 +216,25 @@ export default function App() {
                     const { data } = await AdminAPI.post('/admin/auth/recovery/request', payload);
                     setRecMsg(data.devOtp ? `${data.message} (Dev OTP: ${data.devOtp})` : data.message);
                   } catch (err) {
-                    setLoginError(err.response?.data?.message || 'Unable to request OTP');
+                    setLoginError(err.response?.data?.message || 'Unable to request recovery');
                   }
                 }}
                 className="w-full min-h-[42px] rounded-xl bg-slate-900 text-white font-bold text-xs"
               >
-                Send Owner Recovery OTP
+                Check Recovery / Send OTP
               </button>
-              <input type="text" placeholder="6-digit Recovery OTP" value={recOtp} onChange={(e) => setRecOtp(e.target.value)} className="w-full min-h-[44px] px-4 rounded-xl border-2 border-slate-200 text-sm" />
+              <input type="text" placeholder="OTP, 6-digit 2FA Code, or Host Recovery Secret" value={recOtp} onChange={(e) => setRecOtp(e.target.value)} className="w-full min-h-[44px] px-4 rounded-xl border-2 border-slate-200 text-sm" />
               <input type="password" placeholder="New Strong Password (min 8 chars)" value={recNewPass} onChange={(e) => setRecNewPass(e.target.value)} className="w-full min-h-[44px] px-4 rounded-xl border-2 border-slate-200 text-sm" />
               <button
                 type="button"
                 onClick={async () => {
                   try {
-                    const payload = { ...(loginId.includes('@') ? { email: loginId } : { phone: loginId }), otp: recOtp, newPassword: recNewPass };
+                    const code = recOtp.trim();
+                    const payload = {
+                      ...(loginId.includes('@') ? { email: loginId } : { phone: loginId }),
+                      ...(/^\d{6}$/.test(code) ? { otp: code, totpCode: code } : { recoverySecret: code }),
+                      newPassword: recNewPass
+                    };
                     const { data } = await AdminAPI.post('/admin/auth/recovery/confirm', payload);
                     setRecMsg(data.message);
                     setRecoveryMode(false);

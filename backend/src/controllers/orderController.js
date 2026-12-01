@@ -23,6 +23,7 @@ import { atomicDeductInventory, restoreInventory } from '../services/inventorySe
 import { processOrderRefund } from '../services/paymentService.js';
 import { emitRealtimeEvent, sendNotification } from '../services/notificationService.js';
 import { recordAudit } from '../services/auditService.js';
+import { getSmsProviderStatus } from '../services/smsProviderAdapter.js';
 
 export const getPublicStoreConfig = async (_req, res) => {
   const settings = await StoreSettings.getSingleton();
@@ -47,6 +48,10 @@ export const getPublicStoreConfig = async (_req, res) => {
     pauseReason: settings.pauseReason,
     inventoryMode: settings.inventoryMode || 'demo_preview',
     gstin: settings.gstin || '',
+    authCapabilities: {
+      otpSmsEnabled: Boolean(getSmsProviderStatus().externalSmsActive),
+      passwordAuthEnabled: true
+    },
     paymentPreferences: {
       acceptCashAtStore: settings.setupWizard?.acceptCashAtStore !== false,
       acceptUpiAtStore: settings.setupWizard?.acceptUpiAtStore !== false,

@@ -31,7 +31,10 @@ export default function AccountScreen({ navigation }: any) {
     toggleWishlist,
     addToCart
   } = useMobileStore();
+  const [authMode, setAuthMode] = useState<'password' | 'register' | 'otp'>('password');
   const [phone, setPhone] = useState('');
+  const [name, setName] = useState('');
+  const [password, setPassword] = useState('');
   const [otp, setOtp] = useState('');
   const [otpSent, setOtpSent] = useState(false);
   const [khataSummary, setKhataSummary] = useState<any>(null);
@@ -73,6 +76,40 @@ export default function AccountScreen({ navigation }: any) {
       setOtp('');
     } catch (err: any) {
       Alert.alert('Error', formatApiError(err, 'Invalid OTP'));
+    }
+  };
+
+  const loginWithPassword = async () => {
+    if (!phone.trim() || !password) {
+      Alert.alert('Required', 'Enter 10-digit mobile number/email and password.');
+      return;
+    }
+    try {
+      const payload = phone.includes('@') ? { email: phone.trim(), password } : { phone: phone.replace(/\D/g, '').slice(-10), password };
+      const { data } = await MobileAPI.post('/auth/login', payload);
+      await setUserSession(data);
+      setPassword('');
+    } catch (err: any) {
+      Alert.alert('Login Failed', formatApiError(err, 'Invalid phone/email or password'));
+    }
+  };
+
+  const registerAccount = async () => {
+    const cleanPhone = phone.replace(/\D/g, '').slice(-10);
+    if (!name.trim() || cleanPhone.length !== 10 || password.length < 6) {
+      Alert.alert('Check Details', 'Enter full name, valid 10-digit mobile number, and 6+ char password.');
+      return;
+    }
+    try {
+      const { data } = await MobileAPI.post('/auth/register', {
+        name: name.trim(),
+        phone: cleanPhone,
+        password
+      });
+      await setUserSession(data);
+      setPassword('');
+    } catch (err: any) {
+      Alert.alert('Registration Failed', formatApiError(err, 'Unable to create account'));
     }
   };
 
@@ -324,25 +361,71 @@ export default function AccountScreen({ navigation }: any) {
       ) : (
         <View style={styles.box}>
           <Text style={styles.label}>{strings.loginWithMobile}</Text>
+          <View style={styles.langRow}>
+            {[
+              { id: 'password', label: 'Password Login' },
+              { id: 'register', label: 'New Account' },
+              ...(storeConfig?.authCapabilities?.otpSmsEnabled !== false ? [{ id: 'otp', label: 'Mobile OTP' }] : [])
+            ].map((m: any) => (
+              <TouchableOpacity
+                key={m.id}
+                onPress={() => setAuthMode(m.id)}
+                style={[styles.langBtn, authMode === m.id && styles.langBtnActive]}
+              >
+                <Text style={[styles.langText, authMode === m.id && { color: '#fff' }]}>{m.label}</Text>
+              </TouchableOpacity>
+            ))}
+          </View>
+
+          {authMode === 'register' && (
+            <TextInput
+              placeholder="Full Name"
+              value={name}
+              onChangeText={setName}
+              style={styles.input}
+            />
+          )}
           <TextInput
-            placeholder="10-digit Mobile"
-            keyboardType="phone-pad"
+            placeholder={authMode === 'password' ? '10-digit Mobile or Email' : '10-digit Mobile'}
+            keyboardType={authMode === 'password' ? 'default' : 'phone-pad'}
             value={phone}
             onChangeText={setPhone}
             style={styles.input}
           />
-          {otpSent && (
-            <TextInput
-              placeholder="6-digit OTP"
-              keyboardType="number-pad"
-              value={otp}
-              onChangeText={setOtp}
-              style={styles.input}
-            />
+          {authMode !== 'otp' ? (
+            <>
+              <TextInput
+                placeholder="Password (min 6 chars)"
+                secureTextEntry
+                value={password}
+                onChangeText={setPassword}
+                style={styles.input}
+              />
+              <TouchableOpacity
+                onPress={authMode === 'register' ? registerAccount : loginWithPassword}
+                style={styles.primaryBtn}
+              >
+                <Text style={styles.btnText}>
+                  {authMode === 'register' ? 'Create Account' : strings.loginBtn}
+                </Text>
+              </TouchableOpacity>
+            </>
+          ) : (
+            <>
+              {otpSent && (
+                <TextInput
+                  placeholder="6-digit OTP"
+                  keyboardType="number-pad"
+                  value={otp}
+                  onChangeText={setOtp}
+                  style={styles.input}
+                />
+              )}
+              <TouchableOpacity onPress={otpSent ? verifyOtp : sendOtp} style={styles.primaryBtn}>
+                <Text style={styles.btnText}>{otpSent ? strings.verifyOtp : strings.sendOtp}</Text>
+              </TouchableOpacity>
+            </>
           )}
-          <TouchableOpacity onPress={otpSent ? verifyOtp : sendOtp} style={styles.primaryBtn}>
-            <Text style={styles.btnText}>{otpSent ? strings.verifyOtp : strings.sendOtp}</Text>
-          </TouchableOpacity>
         </View>
       )}
     </ScrollView>

@@ -6,12 +6,19 @@ import { Smartphone, KeyRound, ArrowRight } from 'lucide-react';
 
 const Login = () => {
   const { requestOtp, verifyOtp, login } = useAuth();
-  const { strings } = useStore();
+  const { strings, storeConfig } = useStore();
   const navigate = useNavigate();
   const location = useLocation();
   const redirect = new URLSearchParams(location.search).get('redirect') || '/';
 
   const [mode, setMode] = useState('otp'); // 'otp' | 'password'
+  const [userPickedMode, setUserPickedMode] = useState(false);
+
+  React.useEffect(() => {
+    if (!userPickedMode && storeConfig?.authCapabilities && !storeConfig.authCapabilities.otpSmsEnabled) {
+      setMode('password');
+    }
+  }, [storeConfig?.authCapabilities?.otpSmsEnabled, userPickedMode]);
   const [phone, setPhone] = useState('');
   const [name, setName] = useState('');
   const [otp, setOtp] = useState('');
@@ -76,7 +83,7 @@ const Login = () => {
         <div className="grid grid-cols-2 gap-2 bg-emerald-50 dark:bg-slate-800 p-1 rounded-xl">
           <button
             type="button"
-            onClick={() => setMode('otp')}
+            onClick={() => { setMode('otp'); setUserPickedMode(true); }}
             className={`min-h-[44px] rounded-lg font-bold text-sm flex items-center justify-center gap-1.5 ${
               mode === 'otp' ? 'bg-emerald-600 text-white shadow' : 'text-slate-600'
             }`}
@@ -85,7 +92,7 @@ const Login = () => {
           </button>
           <button
             type="button"
-            onClick={() => setMode('password')}
+            onClick={() => { setMode('password'); setUserPickedMode(true); }}
             className={`min-h-[44px] rounded-lg font-bold text-sm flex items-center justify-center gap-1.5 ${
               mode === 'password' ? 'bg-emerald-600 text-white shadow' : 'text-slate-600'
             }`}
