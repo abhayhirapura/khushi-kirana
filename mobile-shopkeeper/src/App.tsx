@@ -50,11 +50,11 @@ export default function App() {
     setLoggingIn(true);
     setLoginError(null);
     try {
-      const { data } = await ShopkeeperAPI.post('/admin/auth/login', {
-        email: email.trim(),
-        password,
-        totpCode: totpCode.trim() || undefined
-      });
+      const trimmed = email.trim();
+      const loginPayload = trimmed.includes('@')
+        ? { email: trimmed, password, totpCode: totpCode.trim() || undefined }
+        : { phone: trimmed.replace(/\D/g, '').slice(-10), password, totpCode: totpCode.trim() || undefined };
+      const { data } = await ShopkeeperAPI.post('/admin/auth/login', loginPayload);
       if (data.requires2FA) {
         setNeeds2FA(true);
         setLoggingIn(false);
@@ -92,7 +92,7 @@ export default function App() {
             </View>
           )}
           <TextInput
-            placeholder="Staff Email"
+            placeholder="Staff Email or Mobile"
             value={email}
             onChangeText={setEmail}
             style={styles.input}

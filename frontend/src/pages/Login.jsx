@@ -77,7 +77,9 @@ const Login = () => {
       <div className="bg-white dark:bg-slate-900 rounded-3xl border-2 border-emerald-100 dark:border-slate-800 p-6 sm:p-8 shadow-lg space-y-6">
         <div className="text-center">
           <h1 className="text-2xl font-black text-emerald-700">{strings.brandName}</h1>
-          <p className="text-sm font-semibold text-slate-500 mt-1">{strings.loginWithMobile}</p>
+          <p className="text-sm font-semibold text-slate-500 mt-1">
+            {storeConfig?.authCapabilities?.otpSmsEnabled ? strings.loginWithMobile : 'Sign In with Mobile & Password'}
+          </p>
         </div>
 
         {storeConfig?.authCapabilities?.otpSmsEnabled ? (

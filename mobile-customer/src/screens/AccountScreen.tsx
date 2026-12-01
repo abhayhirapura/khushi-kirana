@@ -360,7 +360,11 @@ export default function AccountScreen({ navigation }: any) {
         </>
       ) : (
         <View style={styles.box}>
-          <Text style={styles.label}>{strings.loginWithMobile}</Text>
+          <Text style={styles.label}>
+            {storeConfig?.authCapabilities?.otpSmsEnabled !== false
+              ? strings.loginWithMobile
+              : (lang === 'hi' ? 'मोबाइल और पासवर्ड से लॉगिन करें' : 'Login with Mobile & Password')}
+          </Text>
           <View style={styles.langRow}>
             {[
               { id: 'password', label: 'Password Login' },

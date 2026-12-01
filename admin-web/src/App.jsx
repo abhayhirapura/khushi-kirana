@@ -76,6 +76,12 @@ export default function App() {
   const [needs2FA, setNeeds2FA] = useState(false);
   const [loginError, setLoginError] = useState('');
   const [recoveryMode, setRecoveryMode] = useState(false);
+  const [bootstrapMode, setBootstrapMode] = useState(false);
+  const [bootSecret, setBootSecret] = useState('');
+  const [bootName, setBootName] = useState('Anil Singh (Annu Heerapura)');
+  const [bootPhone, setBootPhone] = useState('9329341756');
+  const [bootEmail, setBootEmail] = useState('');
+  const [bootPassword, setBootPassword] = useState('');
   const [recOtp, setRecOtp] = useState('');
   const [recNewPass, setRecNewPass] = useState('');
   const [recMsg, setRecMsg] = useState('');
@@ -191,7 +197,45 @@ export default function App() {
           {loginError && <div className="p-3 rounded-xl bg-red-50 text-red-700 font-bold text-sm">{loginError}</div>}
           {recMsg && <div className="p-3 rounded-xl bg-emerald-50 text-emerald-800 font-bold text-xs">{recMsg}</div>}
 
-          {!recoveryMode ? (
+          {bootstrapMode ? (
+            <form
+              onSubmit={async (e) => {
+                e.preventDefault();
+                setLoginError('');
+                setRecMsg('');
+                try {
+                  const { data } = await AdminAPI.post(
+                    '/admin/auth/bootstrap-owner',
+                    {
+                      name: bootName.trim(),
+                      phone: bootPhone.replace(/\D/g, '').slice(-10) || undefined,
+                      email: bootEmail.trim() || undefined,
+                      password: bootPassword
+                    },
+                    { headers: { 'x-admin-bootstrap-secret': bootSecret.trim() } }
+                  );
+                  localStorage.setItem('kk_admin_session', JSON.stringify(data));
+                  setAdminUser(data);
+                } catch (err) {
+                  setLoginError(err.response?.data?.message || 'Owner setup failed');
+                }
+              }}
+              className="space-y-3"
+            >
+              <p className="text-xs font-bold text-slate-600">First-Time Owner Setup (only works before first owner exists)</p>
+              <input type="password" required placeholder="Host Bootstrap Secret (ADMIN_BOOTSTRAP_SECRET)" value={bootSecret} onChange={(e) => setBootSecret(e.target.value)} className="w-full min-h-[44px] px-4 rounded-xl border-2 border-slate-200 text-sm" />
+              <input type="text" required placeholder="Owner Name" value={bootName} onChange={(e) => setBootName(e.target.value)} className="w-full min-h-[44px] px-4 rounded-xl border-2 border-slate-200 text-sm" />
+              <input type="tel" required placeholder="10-Digit Mobile Number" value={bootPhone} onChange={(e) => setBootPhone(e.target.value)} className="w-full min-h-[44px] px-4 rounded-xl border-2 border-slate-200 text-sm" />
+              <input type="email" placeholder="Owner Email (recommended)" value={bootEmail} onChange={(e) => setBootEmail(e.target.value)} className="w-full min-h-[44px] px-4 rounded-xl border-2 border-slate-200 text-sm" />
+              <input type="password" required minLength={8} placeholder="New Owner Password (min 8 chars)" value={bootPassword} onChange={(e) => setBootPassword(e.target.value)} className="w-full min-h-[44px] px-4 rounded-xl border-2 border-slate-200 text-sm" />
+              <button type="submit" className="w-full min-h-[46px] rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-black text-sm">
+                Initialize Owner Account &amp; Sign In
+              </button>
+              <button type="button" onClick={() => { setBootstrapMode(false); setLoginError(''); }} className="w-full text-xs font-bold text-slate-500 underline">
+                Back to Login
+              </button>
+            </form>
+          ) : !recoveryMode ? (
             <form onSubmit={handleLogin} className="space-y-4">
               <input type="text" required placeholder="Staff Email or Mobile" value={loginId} onChange={(e) => setLoginId(e.target.value)} className="w-full min-h-[48px] px-4 rounded-xl border-2 border-slate-200 font-medium" />
               <input type="password" required placeholder="Password" value={password} onChange={(e) => setPassword(e.target.value)} className="w-full min-h-[48px] px-4 rounded-xl border-2 border-slate-200 font-medium" />
@@ -201,9 +245,14 @@ export default function App() {
               <button type="submit" className="w-full min-h-[48px] rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-black">
                 Sign In to Shopkeeper Dashboard
               </button>
-              <button type="button" onClick={() => { setRecoveryMode(true); setRecMsg(''); setLoginError(''); }} className="w-full text-xs font-bold text-emerald-700 underline">
-                Forgot Owner Password? Recover with OTP
-              </button>
+              <div className="flex flex-col gap-2 pt-1">
+                <button type="button" onClick={() => { setRecoveryMode(true); setRecMsg(''); setLoginError(''); }} className="w-full text-xs font-bold text-emerald-700 underline">
+                  Forgot Owner Password? Reset via 2FA / Host Secret
+                </button>
+                <button type="button" onClick={() => { setBootstrapMode(true); setRecMsg(''); setLoginError(''); }} className="w-full text-xs font-bold text-slate-500 underline">
+                  First-Time Store Setup? Initialize Owner Account
+                </button>
+              </div>
             </form>
           ) : (
             <div className="space-y-3">
