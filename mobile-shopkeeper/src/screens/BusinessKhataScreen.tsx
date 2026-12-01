@@ -121,6 +121,19 @@ export default function BusinessKhataScreen({ onLogout }: { onLogout: () => void
     } catch {}
   };
 
+  const toggleBlockCustomer = async (cust: any) => {
+    const nextBlocked = !cust.isBlocked;
+    try {
+      await ShopkeeperAPI.post(`/admin/customers/${cust._id}/block`, {
+        blocked: nextBlocked,
+        reason: nextBlocked ? 'Blocked by shopkeeper via mobile app' : ''
+      });
+      await searchCustomers(custQuery);
+    } catch (err: any) {
+      Alert.alert('Error', formatApiError(err, 'Unable to update customer access'));
+    }
+  };
+
   const recordRepayment = async (customerId: string) => {
     const rupees = Number(repayMap[customerId] || 0);
     if (!rupees || rupees <= 0) {
@@ -321,11 +334,29 @@ export default function BusinessKhataScreen({ onLogout }: { onLogout: () => void
         <Text style={styles.sectionTitle}>ग्राहक सूची (Customer CRM • {customers.length})</Text>
         <TextInput placeholder="Search customer name or phone..." value={custQuery} onChangeText={searchCustomers} style={styles.input} />
         {customers.slice(0, 6).map((c) => (
-          <View key={c._id} style={styles.khataRow}>
-            <Text style={styles.sub}>
-              {c.name || 'Customer'} ({c.phone})
-            </Text>
-            <Text style={{ fontSize: 12, fontWeight: '800', color: '#065f46' }}>{c.customerCode || 'REG'}</Text>
+          <View key={c._id} style={[styles.khataRow, { alignItems: 'center', borderBottomWidth: 1, borderBottomColor: '#f1f5f9', paddingVertical: 6 }]}>
+            <View style={{ flex: 1 }}>
+              <Text style={styles.sub}>
+                {c.name || 'Customer'} ({c.phone || c.email || 'No contact'})
+              </Text>
+              <Text style={{ fontSize: 10, fontWeight: '700', color: '#475569' }}>
+                {c.customerCode || 'REG'} • {c.isEmailVerified ? 'Email✓' : 'Email✗'} • {c.isPhoneVerified ? 'Mobile✓' : 'Mobile✗'}
+                {c.isBlocked ? ' • BLOCKED' : ''}
+              </Text>
+            </View>
+            <TouchableOpacity
+              onPress={() => toggleBlockCustomer(c)}
+              style={{
+                paddingHorizontal: 10,
+                paddingVertical: 6,
+                borderRadius: 8,
+                backgroundColor: c.isBlocked ? '#dcfce7' : '#fee2e2'
+              }}
+            >
+              <Text style={{ fontSize: 11, fontWeight: '800', color: c.isBlocked ? '#15803d' : '#b91c1c' }}>
+                {c.isBlocked ? 'Unblock' : 'Block'}
+              </Text>
+            </TouchableOpacity>
           </View>
         ))}
       </View>

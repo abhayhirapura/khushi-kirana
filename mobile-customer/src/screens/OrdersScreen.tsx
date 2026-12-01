@@ -95,7 +95,7 @@ export default function OrdersScreen({ navigation }: any) {
 
       {!user ? (
         <View style={styles.emptyBox}>
-          <Text style={styles.info}>Please login with Mobile OTP in {strings.account} tab to view order history & pickup OTPs.</Text>
+          <Text style={styles.info}>{strings.verificationRequiredNotice || `Please sign in with Email or Google in ${strings.account} tab to view orders & pickup OTPs.`}</Text>
           <TouchableOpacity onPress={() => navigation?.navigate('Account')} style={styles.refreshBtn}>
             <Text style={styles.refreshText}>{strings.loginBtn}</Text>
           </TouchableOpacity>
@@ -133,6 +133,20 @@ export default function OrdersScreen({ navigation }: any) {
                 {item.fulfillmentType?.toUpperCase()} • {item.fulfillmentStatus?.replace(/_/g, ' ').toUpperCase()} •{' '}
                 {item.paymentStatus?.toUpperCase()}
               </Text>
+              {item.requiresShopkeeperApproval && item.approvalStatus === 'pending_approval' && item.fulfillmentStatus !== 'cancelled' && (
+                <View style={{ backgroundColor: '#fffbeb', padding: 8, borderRadius: 8, borderWidth: 1, borderColor: '#fcd34d', marginVertical: 4 }}>
+                  <Text style={{ fontWeight: '900', fontSize: 12, color: '#92400e' }}>
+                    {strings.pendingShopkeeperApproval || 'Shopkeeper Approval Pending'}
+                  </Text>
+                  {item.approvalReason ? <Text style={{ fontSize: 11, color: '#78350f' }}>{item.approvalReason}</Text> : null}
+                </View>
+              )}
+              {item.approvalStatus === 'rejected' && (
+                <View style={{ backgroundColor: '#fef2f2', padding: 8, borderRadius: 8, borderWidth: 1, borderColor: '#fca5a5', marginVertical: 4 }}>
+                  <Text style={{ fontWeight: '900', fontSize: 12, color: '#991b1b' }}>Order Rejected by Shopkeeper</Text>
+                  {item.approvalReason ? <Text style={{ fontSize: 11, color: '#991b1b' }}>{item.approvalReason}</Text> : null}
+                </View>
+              )}
               {(item.orderItems || []).map((line: any, idx: number) => (
                 <Text key={line._id || idx} style={styles.lineItem}>
                   • {line.name} ({line.variantLabel}) × {line.quantity}

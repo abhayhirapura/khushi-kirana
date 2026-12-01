@@ -16,13 +16,12 @@ export default function CartCheckoutScreen({ navigation }: any) {
   const { cart, updateQty, clearCart, user, storeConfig, strings, lang, refreshProfile } = useMobileStore();
   const [fulfillmentType, setFulfillmentType] = useState<'pickup' | 'delivery'>('pickup');
   const [paymentMethod, setPaymentMethod] = useState('pay_at_store');
-  const [guestName, setGuestName] = useState('');
-  const [guestPhone, setGuestPhone] = useState('');
   const [selectedAddressId, setSelectedAddressId] = useState('');
   const [addrDraft, setAddrDraft] = useState<AddressDraft>({ ...EMPTY_MOBILE_ADDRESS });
   const [placedOrder, setPlacedOrder] = useState<any>(null);
   const [submitting, setSubmitting] = useState(false);
 
+  const isVerifiedAccount = Boolean(user && (user.contactVerified || user.isEmailVerified || user.isPhoneVerified));
   const deliveryEnabled = Boolean(storeConfig?.deliveryConfig?.enabled);
   const subtotalPaise = cart.reduce((s, c) => s + c.unitPricePaise * c.quantity, 0);
 
@@ -49,8 +48,12 @@ export default function CartCheckoutScreen({ navigation }: any) {
 
   const placeOrder = async () => {
     if (!cart.length) return;
-    if (!user && (!guestName.trim() || !isValidIndianPhone(guestPhone))) {
-      Alert.alert(strings.guestCheckoutTitle, 'Enter your name and a valid 10-digit mobile number.');
+    if (!user || !isVerifiedAccount) {
+      Alert.alert(
+        strings.verificationRequiredTitle || 'Account Verification Required',
+        strings.verificationRequiredNotice || 'Please sign in and verify your email or Google account before placing an order.'
+      );
+      navigation?.navigate('Account');
       return;
     }
 
@@ -62,8 +65,8 @@ export default function CartCheckoutScreen({ navigation }: any) {
         if (saved) {
           deliveryDetails = { address: saved };
         } else {
-          const recName = addrDraft.recipientName.trim() || user?.name || guestName.trim();
-          const recPhone = addrDraft.phone.trim() || user?.phone || guestPhone.trim();
+          const recName = addrDraft.recipientName.trim() || user?.name || '';
+          const recPhone = addrDraft.phone.trim() || user?.phone || '';
           if (!recName || !isValidIndianPhone(recPhone)) {
             Alert.alert('Address Required', 'Enter recipient name and valid 10-digit mobile number.');
             setSubmitting(false);
@@ -120,7 +123,6 @@ export default function CartCheckoutScreen({ navigation }: any) {
         fulfillmentType,
         deliveryDetails,
         paymentMethod,
-        guestContact: !user ? { name: guestName.trim(), phone: guestPhone.trim(), verified: true } : undefined,
         source: 'mobile',
         idempotencyKey: `mob_${Date.now()}`
       });
@@ -164,6 +166,16 @@ export default function CartCheckoutScreen({ navigation }: any) {
           Payment: {placedOrder.paymentStatus?.toUpperCase() || 'PENDING'} • ₹
           {((placedOrder.pricing?.totalPayablePaise || 0) / 100).toFixed(2)}
         </Text>
+        {placedOrder.requiresShopkeeperApproval && placedOrder.approvalStatus === 'pending_approval' && (
+          <View style={{ backgroundColor: '#fffbeb', padding: 10, borderRadius: 12, borderWidth: 1, borderColor: '#fcd34d', marginBottom: 12 }}>
+            <Text style={{ fontWeight: '900', color: '#92400e', fontSize: 12 }}>
+              {strings.pendingShopkeeperApproval || 'Pending Shopkeeper Approval'}
+            </Text>
+            <Text style={{ fontSize: 12, color: '#78350f', marginTop: 2 }}>
+              {placedOrder.approvalReason || 'Order confirmation pending shopkeeper review before packing starts.'}
+            </Text>
+          </View>
+        )}
         {placedOrder.pickupDetails?.pickupOtp && (
           <View style={styles.otpBox}>
             <Text style={styles.otpLabel}>{strings.showOtpAtShop}</Text>
@@ -259,11 +271,27 @@ export default function CartCheckoutScreen({ navigation }: any) {
 
       {cart.length > 0 && (
         <View style={styles.footer}>
-          {!user && (
-            <View style={{ gap: 8, marginBottom: 10 }}>
-              <Text style={{ fontWeight: '800', fontSize: 13 }}>{strings.guestCheckoutTitle}</Text>
-              <TextInput placeholder="Your Name" value={guestName} onChangeText={setGuestName} style={styles.input} />
-              <TextInput placeholder="10-Digit Mobile Number" keyboardType="phone-pad" value={guestPhone} onChangeText={setGuestPhone} style={styles.input} />
+          {(!user || !isVerifiedAccount) && (
+            <View style={{ backgroundColor: '#fffbeb', borderWidth: 1.5, borderColor: '#fcd34d', borderRadius: 12, padding: 12, gap: 8, marginBottom: 10 }}>
+              <Text style={{ fontWeight: '900', fontSize: 13, color: '#92400e' }}>
+                {strings.verificationRequiredTitle || 'Account Verification Required'}
+              </Text>
+              <Text style={{ fontSize: 12, color: '#78350f', fontWeight: '600' }}>
+                {strings.verificationRequiredNotice || 'Please sign in with Email or Google and verify your account before placing an order.'}
+              </Text>
+              <TouchableOpacity
+                onPress={() => navigation?.navigate('Account')}
+                style={[styles.primaryBtn, { backgroundColor: '#0f172a', minHeight: 40 }]}
+              >
+                <Text style={styles.primaryBtnText}>{strings.verifyAccountBtn || strings.loginBtn}</Text>
+              </TouchableOpacity>
+            </View>
+          )}
+          {user && isVerifiedAccount && !user.isPhoneVerified && (
+            <View style={{ backgroundColor: '#eff6ff', borderWidth: 1, borderColor: '#93c5fd', borderRadius: 10, padding: 10, marginBottom: 10 }}>
+              <Text style={{ fontSize: 12, color: '#1e3a8a', fontWeight: '700' }}>
+                {strings.unverifiedMobileOrderNotice || 'First-time or cash orders without mobile verification may need quick shopkeeper confirmation.'}
+              </Text>
             </View>
           )}
 

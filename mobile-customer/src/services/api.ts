@@ -46,7 +46,10 @@ export const formatApiError = (err: any, fallback = 'Something went wrong'): str
 const MobileAPI = axios.create({
   baseURL: API_URL,
   timeout: 65000,
-  headers: { 'Content-Type': 'application/json' }
+  headers: {
+    'Content-Type': 'application/json',
+    'X-Khushi-App-Client': 'com.khushikirana.customer'
+  }
 });
 
 MobileAPI.interceptors.request.use(async (config) => {

@@ -61,6 +61,32 @@ export default function OrdersScreen() {
     }
   };
 
+  const approveOrder = async (id: string) => {
+    setBusyId(id);
+    try {
+      await ShopkeeperAPI.post(`/admin/orders/${id}/approve`, { note: 'Approved via shopkeeper app' });
+      Alert.alert('Approved', 'Order approved and ready for packing.');
+      load(false);
+    } catch (err: any) {
+      Alert.alert('Error', formatApiError(err, 'Unable to approve order'));
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  const rejectOrder = async (id: string) => {
+    setBusyId(id);
+    try {
+      await ShopkeeperAPI.post(`/admin/orders/${id}/reject`, { reason: 'Rejected after shopkeeper review' });
+      Alert.alert('Rejected', 'Order cancelled and reserved stock restored.');
+      load(false);
+    } catch (err: any) {
+      Alert.alert('Error', formatApiError(err, 'Unable to reject order'));
+    } finally {
+      setBusyId(null);
+    }
+  };
+
   const confirmDirectUpi = async (item: any) => {
     const utr = (otpMap[`utr_${item._id}`] || item.directUpiDetails?.submittedRef || '').trim();
     if (utr.length < 6) {
@@ -150,7 +176,30 @@ export default function OrdersScreen() {
                   </Text>
                 </TouchableOpacity>
               ))}
-              {['placed', 'confirmed', 'packing'].includes(item.fulfillmentStatus) && (
+              {item.requiresShopkeeperApproval && item.approvalStatus === 'pending_approval' && item.fulfillmentStatus !== 'cancelled' && (
+                <View style={{ marginTop: 8, padding: 10, borderRadius: 10, backgroundColor: '#fffbeb', borderWidth: 1.5, borderColor: '#f59e0b', gap: 6 }}>
+                  <Text style={{ fontWeight: '900', fontSize: 12, color: '#92400e' }}>
+                    Shopkeeper Approval Required: {item.approvalReason || 'Review before packing'}
+                  </Text>
+                  <View style={{ flexDirection: 'row', gap: 8 }}>
+                    <TouchableOpacity
+                      onPress={() => approveOrder(item._id)}
+                      disabled={busyId === item._id}
+                      style={[styles.actionBtn, { flex: 1, marginTop: 0, backgroundColor: '#15803d', minHeight: 40 }]}
+                    >
+                      <Text style={styles.btnText}>Approve Order</Text>
+                    </TouchableOpacity>
+                    <TouchableOpacity
+                      onPress={() => rejectOrder(item._id)}
+                      disabled={busyId === item._id}
+                      style={[styles.actionBtn, { flex: 1, marginTop: 0, backgroundColor: '#dc2626', minHeight: 40 }]}
+                    >
+                      <Text style={styles.btnText}>Reject &amp; Restore</Text>
+                    </TouchableOpacity>
+                  </View>
+                </View>
+              )}
+              {['placed', 'confirmed', 'packing'].includes(item.fulfillmentStatus) && item.approvalStatus !== 'pending_approval' && (
                 <TouchableOpacity
                   onPress={() => markReady(item._id)}
                   disabled={busyId === item._id}

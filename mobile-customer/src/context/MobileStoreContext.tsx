@@ -163,6 +163,9 @@ export const MobileStoreProvider: React.FC<{ children: React.ReactNode }> = ({ c
   };
 
   const logout = async () => {
+    try {
+      await MobileAPI.post('/auth/logout');
+    } catch {}
     await SecureStore.deleteItemAsync('kk_customer_token');
     await SecureStore.deleteItemAsync('kk_customer_user');
     setUser(null);
