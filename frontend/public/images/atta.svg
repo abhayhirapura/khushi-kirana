@@ -1,0 +1,8 @@
+<?xml version='1.0' encoding='UTF-8'?>
+<svg xmlns='http://www.w3.org/2000/svg' width='320' height='240' viewBox='0 0 320 240'>
+  <rect width='320' height='240' rx='24' fill='#fefce8'/>
+  <circle cx='160' cy='96' r='54' fill='#ffffff' stroke='#a16207' stroke-width='4'/>
+  <text x='160' y='112' text-anchor='middle' font-size='44'>🌿</text>
+  <text x='160' y='182' text-anchor='middle' font-family='sans-serif' font-weight='800' font-size='16' fill='#a16207'>ATTA &amp; FLOUR</text>
+  <text x='160' y='208' text-anchor='middle' font-family='sans-serif' font-weight='700' font-size='14' fill='#334155'>आटा • बेसन</text>
+</svg>

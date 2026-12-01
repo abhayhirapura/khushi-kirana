@@ -1,0 +1,273 @@
+import { chromium } from 'playwright';
+import { spawn } from 'child_process';
+import fs from 'fs';
+import path from 'path';
+import mongoose from '../backend/node_modules/mongoose/index.js';
+
+const ROOT = '/Users/arjunsinghrajawat/Desktop/khushi';
+const SCREENSHOT_DIR = path.join(ROOT, 'artifacts/screenshots');
+fs.mkdirSync(SCREENSHOT_DIR, { recursive: true });
+
+const BACKEND_PORT = 5002;
+const FRONTEND_PORT = 5175;
+const ADMIN_PORT = 5176;
+const DB_URI = 'mongodb://127.0.0.1:27017/khushi_browser_e2e';
+
+function startProc(cmd, args, env = {}, cwd = ROOT) {
+  const child = spawn(cmd, args, {
+    cwd,
+    env: { ...process.env, ...env },
+    stdio: ['ignore', 'pipe', 'pipe']
+  });
+  return child;
+}
+
+async function waitForHttp(url, timeoutMs = 30000) {
+  const start = Date.now();
+  while (Date.now() - start < timeoutMs) {
+    try {
+      const res = await fetch(url);
+      if (res.ok) return;
+    } catch {
+      // retry
+    }
+    await new Promise((r) => setTimeout(r, 400));
+  }
+  throw new Error(`Timed out waiting for ${url}`);
+}
+
+async function run() {
+  // 1. Reset and seed dedicated browser E2E database
+  await mongoose.connect(DB_URI);
+  await mongoose.connection.db.dropDatabase();
+  await mongoose.disconnect();
+
+  await new Promise((resolve, reject) => {
+    const seeder = startProc('node', ['backend/src/seeder.js', '--with-demo-accounts'], {
+      MONGODB_URI: DB_URI,
+      JWT_SECRET: 'browser_e2e_jwt_secret_key_32_characters_plus'
+    });
+    let out = '';
+    seeder.stdout.on('data', (d) => { out += d.toString(); });
+    seeder.stderr.on('data', (d) => { out += d.toString(); });
+    seeder.on('exit', (code) => {
+      if (code === 0) resolve(out);
+      else reject(new Error(`Seeder failed (${code}): ${out}`));
+    });
+  });
+
+  // 2. Start Backend, Customer Web, and Admin Web
+  const backendProc = startProc('node', ['backend/src/server.js'], {
+    NODE_ENV: 'test',
+    PORT: String(BACKEND_PORT),
+    MONGODB_URI: DB_URI,
+    JWT_SECRET: 'browser_e2e_jwt_secret_key_32_characters_plus',
+    PAYMENT_MODE: 'test',
+    CUSTOMER_APP_ORIGINS: `http://127.0.0.1:${FRONTEND_PORT}`,
+    ADMIN_APP_ORIGINS: `http://127.0.0.1:${ADMIN_PORT}`
+  });
+
+  const frontendProc = startProc('node', ['node_modules/vite/bin/vite.js', '--host', '127.0.0.1', '--port', String(FRONTEND_PORT)], {
+    BACKEND_URL: `http://127.0.0.1:${BACKEND_PORT}`,
+    PORT: String(FRONTEND_PORT),
+    VITE_API_URL: '/api'
+  }, path.join(ROOT, 'frontend'));
+
+  const adminProc = startProc('node', ['node_modules/vite/bin/vite.js', '--host', '127.0.0.1', '--port', String(ADMIN_PORT)], {
+    BACKEND_URL: `http://127.0.0.1:${BACKEND_PORT}`,
+    PORT: String(ADMIN_PORT),
+    VITE_API_URL: '/api'
+  }, path.join(ROOT, 'admin-web'));
+
+  backendProc.stderr.on('data', (d) => console.error('[BACKEND]', d.toString()));
+  frontendProc.stderr.on('data', (d) => console.error('[FRONTEND]', d.toString()));
+  adminProc.stderr.on('data', (d) => console.error('[ADMIN]', d.toString()));
+
+  const browser = await chromium.launch({ headless: true });
+  const results = {
+    viewportsChecked: [],
+    consoleErrors: [],
+    pageErrors: [],
+    failedRequests: [],
+    brokenImages: [],
+    assertions: []
+  };
+
+  try {
+    await Promise.all([
+      waitForHttp(`http://127.0.0.1:${BACKEND_PORT}/api/health`),
+      waitForHttp(`http://127.0.0.1:${FRONTEND_PORT}`),
+      waitForHttp(`http://127.0.0.1:${ADMIN_PORT}`)
+    ]);
+
+    const context = await browser.newContext({ viewport: { width: 1280, height: 800 } });
+    const page = await context.newPage();
+
+    page.on('console', (msg) => {
+      if (msg.type() === 'error') results.consoleErrors.push(msg.text());
+    });
+    page.on('pageerror', (err) => {
+      results.pageErrors.push(err.message);
+    });
+    page.on('response', (res) => {
+      if (res.status() >= 500) {
+        results.failedRequests.push(`${res.status()} ${res.url()}`);
+      }
+    });
+
+    // ─── A. CUSTOMER STOREFRONT & RESPONSIVE VIEWPORTS ───────────────
+    await page.goto(`http://127.0.0.1:${FRONTEND_PORT}`, { waitUntil: 'networkidle' });
+    await page.waitForSelector('a[href^="/products/"]', { timeout: 10000 });
+
+    // Verify ZERO admin links in customer UI
+    const adminHrefCount = await page.locator('a[href*="/admin"]').count();
+    const adminTextCount = await page.getByText(/Admin Dashboard/i).count();
+    if (adminHrefCount !== 0 || adminTextCount !== 0) throw new Error('Admin link leaked into customer storefront!');
+    results.assertions.push('No admin links in customer web');
+
+    // Verify zero broken images on storefront
+    const brokenOnHome = await page.evaluate(() => {
+      const imgs = Array.from(document.querySelectorAll('img'));
+      return imgs.filter((img) => !img.complete || img.naturalWidth === 0).map((i) => i.src);
+    });
+    results.brokenImages.push(...brokenOnHome);
+    if (brokenOnHome.length > 0) throw new Error(`Broken images found: ${brokenOnHome.join(', ')}`);
+    results.assertions.push('All storefront images loaded with naturalWidth > 0');
+
+    await page.screenshot({ path: path.join(SCREENSHOT_DIR, 'customer-home-desktop.png'), fullPage: false });
+
+    // Check viewports 320, 360, 375, 390, 414, 768 for zero horizontal overflow
+    for (const width of [320, 360, 375, 390, 414, 768]) {
+      await page.setViewportSize({ width, height: 740 });
+      await page.waitForTimeout(150);
+      const overflow = await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth);
+      results.viewportsChecked.push({ width, horizontalOverflow: overflow });
+      if (overflow) throw new Error(`Horizontal overflow detected at viewport ${width}px`);
+      if (width === 360) {
+        await page.screenshot({ path: path.join(SCREENSHOT_DIR, 'customer-home-360px.png'), fullPage: false });
+      }
+    }
+    results.assertions.push('Zero horizontal overflow at 320, 360, 375, 390, 414, 768px');
+
+    await page.setViewportSize({ width: 1280, height: 800 });
+
+    // Test 4-language switcher (en -> gu -> hi-Latn -> hi)
+    const langSelect = page.locator('select[aria-label="भाषा"], select[aria-label="Language"], select').first();
+    await langSelect.selectOption('en');
+    await page.waitForSelector('text=Order Online. Pick Up. No Waiting.');
+    await langSelect.selectOption('gu');
+    await page.waitForSelector('text=ઘરેથી ઓર્ડર કરો');
+    await langSelect.selectOption('hi');
+    await page.waitForSelector('text=घर से ऑर्डर करें');
+    results.assertions.push('Multilingual switcher verified (hi, en, gu)');
+
+    // Test Large Text & Data Saver toggles
+    await page.getByRole('button', { name: /बड़ा अक्षर|Large Text/i }).click();
+    const fontSize = await page.evaluate(() => document.documentElement.style.fontSize);
+    if (fontSize !== '18px') throw new Error(`Large text mode failed: ${fontSize}`);
+    results.assertions.push('Large Text accessibility mode verified');
+
+    // ─── B. COMPLETE CUSTOMER JOURNEY (OTP LOGIN -> SEARCH -> CART -> PICKUP -> ONLINE PAY TEST -> OTP) ──
+    await page.goto(`http://127.0.0.1:${FRONTEND_PORT}/login`, { waitUntil: 'networkidle' });
+    await page.getByRole('button', { name: /Password/i }).click();
+    await page.locator('main form input').nth(0).fill('9999988888');
+    await page.locator('main form input[type="password"]').fill('KhushiUser#2026!');
+    await page.locator('main form button[type="submit"]').click();
+    await page.waitForURL(`http://127.0.0.1:${FRONTEND_PORT}/`, { timeout: 10000 });
+    results.assertions.push('Customer login completed in browser');
+
+    // Search for Kali Much rice, open Product Detail, select variant, and add to basket
+    const searchInput = page.locator('input[placeholder*="चावल"], input[placeholder*="Search"]').first();
+    await searchInput.fill('kali much');
+    await searchInput.press('Enter');
+    const productLink = page.locator('main a:has-text("Kali Much Basmati Rice")').first();
+    await productLink.waitFor({ timeout: 10000 });
+    await productLink.click();
+    await page.waitForURL('**/products/**', { timeout: 10000 });
+    await page.waitForSelector('h1:has-text("Kali Much Basmati Rice")', { timeout: 10000 });
+    await page.locator('main button:has-text("डालें"), main button:has-text("Add")').first().click();
+    await page.waitForSelector('a[href="/cart"] >> text=1', { timeout: 10000 });
+
+    await page.locator('a[href="/cart"]').click();
+    await page.waitForSelector('text=Kali Much Basmati Rice', { timeout: 10000 });
+    await page.locator('button:has-text("ऑर्डर पक्का करें"), button:has-text("Checkout")').click();
+    await page.waitForURL(`**/checkout`);
+    await page.screenshot({ path: path.join(SCREENSHOT_DIR, 'customer-checkout.png'), fullPage: true });
+
+    // Select Online Payment (Razorpay Test Mode) & Confirm Order
+    await page.locator('input[type="radio"]').first().check();
+    await page.locator('button[type="submit"]').click();
+    await page.waitForSelector('text=Razorpay Test Mode Verification', { timeout: 10000 });
+    await page.getByRole('button', { name: 'Complete Test Payment' }).click();
+    await page.waitForURL('**/orders/**/tracking', { timeout: 10000 });
+    await page.waitForSelector('text=PICKUP OTP');
+
+    const pickupOtp = await page.locator('.tracking-widest').first().innerText();
+    const orderNumber = await page.locator('h1').first().innerText();
+    if (!/^\d{6}$/.test(pickupOtp.trim())) throw new Error(`Invalid Pickup OTP rendered: ${pickupOtp}`);
+    await page.screenshot({ path: path.join(SCREENSHOT_DIR, 'customer-order-otp.png'), fullPage: true });
+    results.assertions.push(`Customer pickup order ${orderNumber} placed & test payment verified (OTP: ${pickupOtp})`);
+
+    // ─── C. PRIVATE SHOPKEEPER PORTAL (LOGIN -> PACK -> READY -> VERIFY OTP -> POS -> SCANNER) ──
+    const adminPage = await context.newPage();
+    adminPage.on('console', (msg) => {
+      if (msg.type() === 'error') results.consoleErrors.push(`[ADMIN] ${msg.text()}`);
+    });
+    adminPage.on('pageerror', (err) => results.pageErrors.push(`[ADMIN] ${err.message}`));
+
+    await adminPage.goto(`http://127.0.0.1:${ADMIN_PORT}`, { waitUntil: 'networkidle' });
+    await adminPage.locator('input[placeholder="Staff Email or Mobile"]').fill('owner@khushikirana.local');
+    await adminPage.locator('input[placeholder="Password"]').fill('KhushiOwner#2026!');
+    await adminPage.getByRole('button', { name: /Sign In to Shopkeeper Dashboard/i }).click();
+    await adminPage.waitForSelector(`text=${orderNumber}`, { timeout: 10000 });
+    await adminPage.screenshot({ path: path.join(SCREENSHOT_DIR, 'admin-orders-simple.png'), fullPage: false });
+
+    // Check packing checklist, enter bag number, mark Ready for Pickup, then verify Pickup OTP!
+    await adminPage.locator('button:has-text("Kali Much Basmati Rice"), button:has-text("Sona Masoori Rice")').first().click();
+    await adminPage.locator('input[placeholder*="Bag #"]').first().fill('B-14');
+    await adminPage.getByRole('button', { name: 'Mark Ready for Pickup' }).first().click();
+    await adminPage.waitForSelector('input[placeholder="Enter Pickup OTP or QR Token"]', { timeout: 10000 });
+    await adminPage.locator('input[placeholder="Enter Pickup OTP or QR Token"]').first().fill(pickupOtp.trim());
+    await adminPage.getByRole('button', { name: 'Verify & Handover' }).first().click();
+    await adminPage.waitForSelector('text=Pickup verified & completed!', { timeout: 10000 });
+    results.assertions.push('Shopkeeper packing, ready status, and OTP verification handover verified in browser');
+
+    // Test POS tab
+    await adminPage.getByRole('button', { name: /बिल बनाएं \(POS\)/i }).click();
+    await adminPage.waitForSelector('text=Counter POS Bill');
+    await adminPage.locator('button:has-text("+ 250 g")').first().click();
+    await adminPage.getByRole('button', { name: 'Complete & Print Bill' }).click();
+    await adminPage.waitForSelector('text=KHUSHI KIRANA RECEIPT', { timeout: 10000 });
+    await adminPage.screenshot({ path: path.join(SCREENSHOT_DIR, 'admin-pos.png'), fullPage: false });
+    results.assertions.push('POS counter sale and thermal receipt preview verified in browser');
+
+    // Test Invoice Scanner tab
+    await adminPage.getByRole('button', { name: /पर्ची स्कैन करें/i }).click();
+    await adminPage.locator('textarea').fill('Kali Much Basmati Rice | 10 | kg | 78 | 780');
+    await adminPage.getByRole('button', { name: 'Scan & Validate Bill' }).click();
+    await adminPage.waitForSelector('text=Extracted 1 line(s)', { timeout: 10000 });
+    await adminPage.screenshot({ path: path.join(SCREENSHOT_DIR, 'admin-scanner.png'), fullPage: false });
+    results.assertions.push('Universal Invoice Scanner verified in browser');
+
+    // Customer reloads Order Tracking -> sees completed!
+    await page.reload({ waitUntil: 'networkidle' });
+    await page.waitForSelector('text=completed', { timeout: 10000 });
+    results.assertions.push('Customer tracking reflects completed pickup status');
+
+    console.log(JSON.stringify(results, null, 2));
+  } finally {
+    await browser.close();
+    backendProc.kill('SIGTERM');
+    frontendProc.kill('SIGTERM');
+    adminProc.kill('SIGTERM');
+    await mongoose.connect(DB_URI).then(async () => {
+      await mongoose.connection.db.dropDatabase();
+      await mongoose.disconnect();
+    }).catch(() => {});
+  }
+}
+
+run().catch((err) => {
+  console.error('BROWSER_E2E_FAILED:', err);
+  process.exit(1);
+});

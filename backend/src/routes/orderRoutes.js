@@ -1,38 +1,37 @@
 import express from 'express';
 import {
+  getPublicStoreConfig,
   createOrder,
-  getOrderById,
   getMyOrders,
-  getOrderTracking,
-  getOrders,
-  updateOrderStatus,
-  getAvailableOrders,
-  getAssignedOrders,
-  assignOrder,
-  updateDeliveryStatus,
-  getDeliveryEarnings
+  getOrderById,
+  cancelMyOrder,
+  rescheduleMyPickup,
+  getOrderInvoice,
+  customerRespondPartialFulfilment,
+  getAvailableDeliveryOrders,
+  getAssignedDeliveryOrders,
+  selfAssignDeliveryOrder,
+  updateDeliveryOrderStatus
 } from '../controllers/orderController.js';
-import { protect, admin, delivery } from '../middleware/authMiddleware.js';
+import { protect, optionalAuth, delivery } from '../middleware/authMiddleware.js';
 
 const router = express.Router();
 
-router.use(protect);
+router.get('/store-config', getPublicStoreConfig);
 
-router.route('/')
-  .post(createOrder)
-  .get(admin, getOrders);
+// Orders (supports logged-in customer or verified guest checkout)
+router.post('/', optionalAuth, createOrder);
+router.get('/myorders', protect, getMyOrders);
+router.get('/:id', protect, getOrderById);
+router.get('/:id/invoice', protect, getOrderInvoice);
+router.post('/:id/cancel', protect, cancelMyOrder);
+router.put('/:id/reschedule-pickup', protect, rescheduleMyPickup);
+router.post('/:id/partial-response', protect, customerRespondPartialFulfilment);
 
-// Delivery partner actions
-router.get('/delivery/available', delivery, getAvailableOrders);
-router.get('/delivery/assigned', delivery, getAssignedOrders);
-router.get('/delivery/earnings', delivery, getDeliveryEarnings);
-router.put('/:id/assign', delivery, assignOrder);
-router.put('/:id/delivery-status', delivery, updateDeliveryStatus);
-
-router.get('/myorders', getMyOrders);
-router.get('/:id/tracking', getOrderTracking);
-
-router.get('/:id', getOrderById);
-router.put('/:id/status', admin, updateOrderStatus);
+// Delivery partner routes
+router.get('/delivery/available', protect, delivery, getAvailableDeliveryOrders);
+router.get('/delivery/assigned', protect, delivery, getAssignedDeliveryOrders);
+router.put('/:id/assign', protect, delivery, selfAssignDeliveryOrder);
+router.put('/:id/delivery-status', protect, delivery, updateDeliveryOrderStatus);
 
 export default router;

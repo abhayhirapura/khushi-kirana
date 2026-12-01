@@ -1,241 +1,191 @@
 import React, { useEffect, useState } from 'react';
-import { useParams, Link, useNavigate } from 'react-router-dom';
+import { useParams, Link } from 'react-router-dom';
 import API from '../services/api.js';
 import { useCart } from '../context/CartContext.jsx';
-import { Star, Heart, ArrowLeft, ShoppingCart, ShieldAlert, Truck, Sparkles, RefreshCw } from 'lucide-react';
-import { motion } from 'framer-motion';
+import { useStore } from '../context/StoreContext.jsx';
+import { useAuth } from '../context/AuthContext.jsx';
+import ProductCard from '../components/ProductCard.jsx';
+import { ArrowLeft, Star, ShoppingBasket, ShieldCheck } from 'lucide-react';
 
 const ProductDetail = () => {
   const { id } = useParams();
-  const navigate = useNavigate();
-  const { addToCart, toggleWishlist, isInWishlist } = useCart();
-  const [product, setProduct] = useState(null);
-  const [loading, setLoading] = useState(true);
-  const [quantity, setQuantity] = useState(1);
-  const [toastMessage, setToastMessage] = useState('');
+  const { addToCart } = useCart();
+  const { addRecentlyViewed, strings, lang } = useStore();
+  const { user } = useAuth();
 
-  const isFav = product ? isInWishlist(product._id) : false;
+  const [product, setProduct] = useState(null);
+  const [selectedVariantIdx, setSelectedVariantIdx] = useState(0);
+  const [qty, setQty] = useState(1);
+  const [loading, setLoading] = useState(true);
+  const [rating, setRating] = useState(5);
+  const [comment, setComment] = useState('');
+  const [reviewMsg, setReviewMsg] = useState('');
 
   useEffect(() => {
-    const fetchProduct = async () => {
-      try {
-        setLoading(true);
-        const { data } = await API.get(`/products/${id}`);
+    setLoading(true);
+    API.get(`/products/${id}`)
+      .then(({ data }) => {
         setProduct(data);
-      } catch (error) {
-        console.error('Error fetching product details:', error);
-      } finally {
-        setLoading(false);
-      }
-    };
-
-    fetchProduct();
+        addRecentlyViewed(data);
+      })
+      .catch(() => setProduct(null))
+      .finally(() => setLoading(false));
   }, [id]);
 
-  const handleAddToCart = async () => {
-    if (product) {
-      const added = await addToCart(product, quantity);
-      if (added) {
-        setToastMessage(`Added ${quantity} x ${product.name} to cart!`);
-        setTimeout(() => setToastMessage(''), 3000);
-      } else {
-        navigate(`/login?redirect=/products/${product._id}`);
-      }
+  if (loading) {
+    return <div className="max-w-5xl mx-auto p-8 text-center font-bold">Loading product...</div>;
+  }
+  if (!product) {
+    return (
+      <div className="max-w-xl mx-auto p-8 text-center">
+        <p className="font-bold text-lg">Product not found</p>
+        <Link to="/" className="text-emerald-700 font-bold underline mt-3 inline-block">Back to Store</Link>
+      </div>
+    );
+  }
+
+  const variants = product.variants?.length ? product.variants : [];
+  const activeVariant = variants[selectedVariantIdx] || null;
+  const price = activeVariant ? activeVariant.price : product.price;
+  const mrp = activeVariant ? activeVariant.mrp : product.mrp;
+  const inStock = activeVariant ? activeVariant.inStock : product.inStock;
+
+  const submitReview = async (e) => {
+    e.preventDefault();
+    setReviewMsg('');
+    try {
+      await API.post(`/products/${product._id}/reviews`, { rating, comment });
+      setReviewMsg('Review saved!');
+      const { data } = await API.get(`/products/${id}`);
+      setProduct(data);
+      setComment('');
+    } catch (err) {
+      setReviewMsg(err.response?.data?.message || 'Only verified purchasers can review');
     }
   };
 
-  if (loading) {
-    return (
-      <div className="max-w-7xl mx-auto px-4 py-12 animate-pulse space-y-8">
-        <div className="h-6 bg-gray-200 dark:bg-slate-800 rounded w-24"></div>
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-10">
-          <div className="pt-[100%] bg-gray-200 dark:bg-slate-800 rounded-2xl"></div>
-          <div className="space-y-6">
-            <div className="h-8 bg-gray-200 dark:bg-slate-800 rounded w-3/4"></div>
-            <div className="h-4 bg-gray-200 dark:bg-slate-800 rounded w-1/3"></div>
-            <div className="h-16 bg-gray-200 dark:bg-slate-800 rounded w-full"></div>
-            <div className="h-10 bg-gray-200 dark:bg-slate-800 rounded w-1/2"></div>
-          </div>
-        </div>
-      </div>
-    );
-  }
-
-  if (!product) {
-    return (
-      <div className="max-w-7xl mx-auto px-4 py-16 text-center">
-        <ShieldAlert className="w-16 h-16 text-red-500 mx-auto mb-4" />
-        <h3 className="text-xl font-bold text-gray-800 dark:text-white">Product not found</h3>
-        <p className="text-gray-400 mt-1">The item you are looking for might have been removed or doesn't exist.</p>
-        <Link to="/" className="inline-block mt-6 px-6 py-2.5 bg-primary-500 text-white font-bold rounded-xl">
-          Back to Home
-        </Link>
-      </div>
-    );
-  }
-
-  const discountedPrice = Math.round(product.price * (1 - (product.discount || 0) / 100));
-
   return (
-    <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-10">
-      
-      {/* Back navigation */}
-      <Link to="/" className="inline-flex items-center text-sm font-semibold text-gray-600 dark:text-gray-300 hover:text-primary-500 mb-8 transition-colors">
-        <ArrowLeft className="w-4 h-4 mr-2" /> Back to Catalog
+    <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 py-8 space-y-10">
+      <Link to="/" className="inline-flex items-center gap-2 text-sm font-bold text-emerald-700 min-h-[44px]">
+        <ArrowLeft className="w-4 h-4" /> Back to Kirana Store
       </Link>
 
-      {/* Toast Notification */}
-      {toastMessage && (
-        <div className="fixed bottom-5 right-5 z-55 bg-emerald-600 text-white px-5 py-3 rounded-xl shadow-lg font-semibold animate-in fade-in slide-in-from-bottom-5">
-          {toastMessage}
+      <div className="grid grid-cols-1 md:grid-cols-2 gap-8 bg-white dark:bg-slate-900 rounded-3xl p-6 sm:p-8 border-2 border-emerald-100 dark:border-slate-800 shadow-sm">
+        <div className="bg-emerald-50/40 dark:bg-slate-950/40 rounded-2xl p-6 flex items-center justify-center min-h-[300px]">
+          <img src={product.image} alt={product.name} className="max-h-72 object-contain rounded-xl" />
         </div>
-      )}
 
-      <div className="grid grid-cols-1 md:grid-cols-2 gap-10">
-        
-        {/* Left: Product Image */}
-        <motion.div
-          initial={{ opacity: 0, scale: 0.95 }}
-          animate={{ opacity: 1, scale: 1 }}
-          transition={{ duration: 0.4 }}
-          className="relative rounded-3xl overflow-hidden border border-gray-100 dark:border-slate-800 bg-white dark:bg-slate-900/50 p-6 flex items-center justify-center"
-        >
-          {product.discount > 0 && (
-            <span className="absolute top-4 left-4 z-10 px-3 py-1 rounded-full text-xs font-bold bg-accent-500 text-white">
-              {product.discount}% OFF
+        <div className="space-y-4">
+          <div className="flex items-center justify-between text-xs font-bold text-slate-500">
+            <span>{product.category} • {product.subcategory}</span>
+            <span className="flex items-center text-amber-600 bg-amber-50 px-2.5 py-1 rounded-lg">
+              <Star className="w-4 h-4 fill-current mr-1" /> {(product.ratings || 4.5).toFixed(1)} ({product.numReviews || 0})
             </span>
+          </div>
+
+          <h1 className="text-2xl sm:text-3xl font-black text-slate-900 dark:text-white">{product.name}</h1>
+          {product.localNames?.length > 0 && (
+            <p className="text-sm font-bold text-emerald-700">{product.localNames.join(' • ')}</p>
           )}
-          
-          <img
-            src={product.image}
-            alt={product.name}
-            className="max-h-[400px] w-full object-contain rounded-2xl"
-          />
-        </motion.div>
+          <p className="text-sm text-slate-600 dark:text-slate-300 leading-relaxed">{product.description}</p>
 
-        {/* Right: Info */}
-        <div className="flex flex-col justify-between">
-          <div>
-            {/* Category */}
-            <span className="text-xs font-bold text-primary-500 uppercase tracking-widest block mb-2">
-              {product.category}
-            </span>
-
-            {/* Title */}
-            <h1 className="text-3xl font-black text-gray-900 dark:text-white leading-tight">
-              {product.name}
-            </h1>
-
-            {/* Rating summary */}
-            <div className="flex items-center space-x-4 mt-3">
-              <div className="flex items-center text-amber-500 bg-amber-50 dark:bg-amber-950/20 px-2.5 py-1 rounded-lg">
-                <Star className="w-4 h-4 fill-current mr-1" />
-                <span className="text-sm font-bold">{product.ratings.toFixed(1)}</span>
-              </div>
-              <span className="text-xs text-gray-400 dark:text-gray-500">
-                ({product.numReviews} ratings & reviews)
-              </span>
-            </div>
-
-            {/* Description */}
-            <div className="mt-6 border-t border-b border-gray-100 dark:border-slate-800 py-6">
-              <h3 className="text-sm font-bold text-gray-800 dark:text-gray-200 uppercase tracking-wider mb-2">About Product</h3>
-              <p className="text-sm text-gray-600 dark:text-gray-400 leading-relaxed">
-                {product.description}
-              </p>
-            </div>
-
-            {/* Price Breakdown */}
-            <div className="mt-6 flex items-baseline space-x-3">
-              {product.discount > 0 ? (
-                <>
-                  <span className="text-3xl font-black text-gray-900 dark:text-white">₹{discountedPrice}</span>
-                  <span className="text-base text-gray-400 line-through">₹{product.price}</span>
-                </>
-              ) : (
-                <span className="text-3xl font-black text-gray-900 dark:text-white">₹{product.price}</span>
-              )}
-            </div>
-            
-            <span className={`text-xs font-semibold block mt-1.5 ${product.stock > 0 ? 'text-green-500' : 'text-red-500'}`}>
-              {product.stock > 0 ? `In Stock (Only ${product.stock} items left)` : 'Out of Stock'}
-            </span>
-          </div>
-
-          {/* Cart controls */}
-          <div className="mt-8 pt-6 border-t border-gray-100 dark:border-slate-800 space-y-4">
-            
-            {product.stock > 0 && (
-              <div className="flex items-center space-x-4">
-                <span className="text-sm font-semibold text-gray-700 dark:text-gray-300">Quantity:</span>
-                <div className="flex items-center border border-gray-300 dark:border-slate-800 rounded-xl bg-gray-50 dark:bg-slate-900 overflow-hidden">
+          {variants.length > 0 && (
+            <div className="space-y-2">
+              <span className="text-xs font-black uppercase text-slate-500">Select Pack Size / Weight</span>
+              <div className="flex flex-wrap gap-2">
+                {variants.map((v, idx) => (
                   <button
-                    onClick={() => setQuantity(prev => Math.max(1, prev - 1))}
-                    className="px-3.5 py-2 text-gray-600 dark:text-gray-400 font-bold hover:bg-gray-200 dark:hover:bg-slate-800 transition"
+                    key={v._id || v.label}
+                    type="button"
+                    onClick={() => setSelectedVariantIdx(idx)}
+                    className={`min-h-[44px] px-4 py-2 rounded-xl font-bold text-sm border-2 ${
+                      idx === selectedVariantIdx
+                        ? 'bg-emerald-600 text-white border-emerald-600'
+                        : 'bg-emerald-50/50 text-slate-800 border-emerald-200'
+                    }`}
                   >
-                    -
+                    {lang === 'hi' && v.labelHi ? v.labelHi : v.label} — ₹{v.price}
                   </button>
-                  <span className="px-4 py-2 font-bold text-gray-900 dark:text-white">{quantity}</span>
-                  <button
-                    onClick={() => setQuantity(prev => Math.min(product.stock, prev + 1))}
-                    className="px-3.5 py-2 text-gray-600 dark:text-gray-400 font-bold hover:bg-gray-200 dark:hover:bg-slate-800 transition"
-                  >
-                    +
-                  </button>
-                </div>
+                ))}
               </div>
-            )}
-
-            <div className="flex space-x-4">
-              <button
-                onClick={handleAddToCart}
-                disabled={product.stock === 0}
-                className={`flex-1 py-3 rounded-2xl text-white font-bold flex items-center justify-center shadow-md transition-all ${
-                  product.stock > 0
-                    ? 'bg-primary-600 hover:bg-primary-500 active:scale-98 cursor-pointer hover:shadow-lg'
-                    : 'bg-gray-200 dark:bg-slate-800 text-gray-400 dark:text-slate-600 cursor-not-allowed'
-                }`}
-              >
-                <ShoppingCart className="w-5 h-5 mr-2" /> Add to Cart Basket
-              </button>
-
-              <button
-                onClick={() => toggleWishlist(product)}
-                className={`p-3 rounded-2xl border transition-all ${
-                  isFav
-                    ? 'border-red-500 bg-red-50 dark:bg-red-950/20 text-red-500'
-                    : 'border-gray-200 dark:border-slate-800 hover:bg-gray-50 dark:hover:bg-slate-900 text-gray-400'
-                }`}
-              >
-                <Heart className={`w-6 h-6 ${isFav ? 'fill-current' : ''}`} />
-              </button>
             </div>
+          )}
 
+          <div className="pt-2 flex items-baseline gap-3">
+            <span className="text-3xl font-black text-slate-900 dark:text-white">₹{price}</span>
+            {mrp > price && <span className="text-base text-slate-400 line-through font-bold">MRP ₹{mrp}</span>}
           </div>
 
-          {/* Delivery & Trust badges */}
-          <div className="mt-8 grid grid-cols-3 gap-4 border-t border-gray-100 dark:border-slate-800 pt-6">
-            <div className="flex flex-col items-center text-center p-3 rounded-2xl bg-gray-50 dark:bg-slate-900/50">
-              <Truck className="w-6 h-6 text-primary-500 mb-1" />
-              <span className="text-[10px] font-bold text-gray-800 dark:text-gray-300">Under 3 Hours</span>
-              <span className="text-[9px] text-gray-400 mt-0.5">Instant dispatch</span>
-            </div>
-            <div className="flex flex-col items-center text-center p-3 rounded-2xl bg-gray-50 dark:bg-slate-900/50">
-              <Sparkles className="w-6 h-6 text-accent-500 mb-1" />
-              <span className="text-[10px] font-bold text-gray-800 dark:text-gray-300">100% Fresh</span>
-              <span className="text-[9px] text-gray-400 mt-0.5">Quality check pass</span>
-            </div>
-            <div className="flex flex-col items-center text-center p-3 rounded-2xl bg-gray-50 dark:bg-slate-900/50">
-              <RefreshCw className="w-6 h-6 text-blue-500 mb-1" />
-              <span className="text-[10px] font-bold text-gray-800 dark:text-gray-300">Easy Returns</span>
-              <span className="text-[9px] text-gray-400 mt-0.5">No questions asked</span>
-            </div>
+          <div className="flex items-center gap-3 pt-2">
+            <input
+              type="number"
+              min={1}
+              max={50}
+              value={qty}
+              onChange={(e) => setQty(Math.max(1, Number(e.target.value) || 1))}
+              className="w-20 min-h-[48px] px-3 rounded-xl border-2 border-emerald-200 font-black text-center"
+            />
+            <button
+              type="button"
+              disabled={!inStock}
+              onClick={() => addToCart(product, qty, activeVariant)}
+              className="flex-1 min-h-[48px] rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:bg-slate-300 text-white font-black flex items-center justify-center gap-2"
+            >
+              <ShoppingBasket className="w-5 h-5" />
+              <span>{inStock ? strings.addToCart : strings.outOfStock}</span>
+            </button>
           </div>
 
+          <div className="p-3 rounded-xl bg-emerald-50 dark:bg-slate-800 text-xs font-semibold text-emerald-900 dark:text-emerald-200 flex items-center gap-2">
+            <ShieldCheck className="w-4 h-4 shrink-0" />
+            <span>{product.storageInstructions}</span>
+          </div>
         </div>
-
       </div>
 
+      {/* Out-of-stock or similar alternatives */}
+      {product.alternatives?.length > 0 && (
+        <section className="space-y-4">
+          <h2 className="text-xl font-black">Similar Available Kirana Items</h2>
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-5">
+            {product.alternatives.map((alt) => (
+              <ProductCard key={alt._id} product={alt} />
+            ))}
+          </div>
+        </section>
+      )}
+
+      {/* Verified Reviews */}
+      <section className="bg-white dark:bg-slate-900 rounded-3xl p-6 border-2 border-emerald-100 dark:border-slate-800 space-y-4">
+        <h2 className="text-xl font-black">Customer Reviews</h2>
+        {user && (
+          <form onSubmit={submitReview} className="flex flex-col sm:flex-row gap-3 pb-4 border-b">
+            <select value={rating} onChange={(e) => setRating(Number(e.target.value))} className="min-h-[44px] px-3 rounded-xl border font-bold">
+              {[5, 4, 3, 2, 1].map((r) => <option key={r} value={r}>{r} Stars</option>)}
+            </select>
+            <input
+              type="text"
+              value={comment}
+              onChange={(e) => setComment(e.target.value)}
+              placeholder="Write your verified purchase feedback..."
+              className="flex-1 min-h-[44px] px-4 rounded-xl border"
+            />
+            <button type="submit" className="min-h-[44px] px-5 rounded-xl bg-emerald-600 text-white font-bold">Submit</button>
+          </form>
+        )}
+        {reviewMsg && <p className="text-sm font-bold text-emerald-700">{reviewMsg}</p>}
+        <div className="space-y-3">
+          {(product.reviews || []).map((r) => (
+            <div key={r._id} className="p-3 rounded-xl bg-emerald-50/40 dark:bg-slate-800">
+              <div className="flex items-center justify-between text-xs font-bold">
+                <span>{r.user?.name || 'Verified Customer'}</span>
+                <span className="text-amber-600">{r.rating} ★</span>
+              </div>
+              <p className="text-sm mt-1">{r.comment}</p>
+            </div>
+          ))}
+        </div>
+      </section>
     </div>
   );
 };

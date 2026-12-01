@@ -1,0 +1,13 @@
+{
+  "cli": { "version": ">= 13.0.0" },
+  "build": {
+    "internal-apk": {
+      "distribution": "internal",
+      "android": { "buildType": "apk" }
+    },
+    "production": {
+      "android": { "buildType": "app-bundle" },
+      "ios": { "distribution": "internal" }
+    }
+  }
+}

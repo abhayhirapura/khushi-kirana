@@ -1,13 +1,14 @@
 import React, { useState } from 'react';
-import { BrowserRouter as Router, Routes, Route } from 'react-router-dom';
+import { BrowserRouter as Router, Routes, Route, Navigate } from 'react-router-dom';
 import { ThemeProvider } from './context/ThemeContext.jsx';
 import { AuthProvider } from './context/AuthContext.jsx';
 import { CartProvider } from './context/CartContext.jsx';
+import { StoreProvider } from './context/StoreContext.jsx';
 
 import Navbar from './components/Navbar.jsx';
 import Footer from './components/Footer.jsx';
 import ProtectedRoute from './components/ProtectedRoute.jsx';
-import AdminRoute from './components/AdminRoute.jsx';
+import AiShoppingAssistantDrawer from './components/AiShoppingAssistantDrawer.jsx';
 
 import Home from './pages/Home.jsx';
 import Login from './pages/Login.jsx';
@@ -17,76 +18,60 @@ import Cart from './pages/Cart.jsx';
 import Checkout from './pages/Checkout.jsx';
 import Profile from './pages/Profile.jsx';
 import OrderTracking from './pages/OrderTracking.jsx';
-import AdminDashboard from './pages/AdminDashboard.jsx';
-import DeliveryPartnerDashboard from './pages/DeliveryPartnerDashboard.jsx';
 
 import './App.css';
 
 function App() {
   const [searchQuery, setSearchQuery] = useState('');
+  const [assistantOpen, setAssistantOpen] = useState(false);
 
   return (
     <ThemeProvider>
-      <AuthProvider>
-        <CartProvider>
-          <Router>
-            <div className="flex flex-col min-h-screen bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100 transition-colors duration-300">
-              <Navbar setSearchQuery={setSearchQuery} />
-              
-              <main className="flex-grow">
-                <Routes>
-                  {/* Public Routes */}
-                  <Route path="/" element={<Home searchQuery={searchQuery} />} />
-                  <Route path="/login" element={<Login />} />
-                  <Route path="/register" element={<Register />} />
-                  <Route path="/products/:id" element={<ProductDetail />} />
-                  
-                  {/* Protected Customer Routes */}
-                  <Route path="/cart" element={
-                    <ProtectedRoute>
-                      <Cart />
-                    </ProtectedRoute>
-                  } />
-                  <Route path="/checkout" element={
-                    <ProtectedRoute>
-                      <Checkout />
-                    </ProtectedRoute>
-                  } />
-                  <Route path="/profile" element={
-                    <ProtectedRoute>
-                      <Profile />
-                    </ProtectedRoute>
-                  } />
-                  <Route path="/orders/:id/tracking" element={
-                    <ProtectedRoute>
-                      <OrderTracking />
-                    </ProtectedRoute>
-                  } />
+      <StoreProvider>
+        <AuthProvider>
+          <CartProvider>
+            <Router>
+              <div className="flex flex-col min-h-screen overflow-x-hidden bg-emerald-50/25 dark:bg-darkBg text-slate-900 dark:text-slate-100">
+                <Navbar setSearchQuery={setSearchQuery} onOpenAssistant={() => setAssistantOpen(true)} />
 
-                  {/* Protected Admin Route */}
-                  <Route path="/admin" element={
-                    <AdminRoute>
-                      <AdminDashboard />
-                    </AdminRoute>
-                  } />
+                <main className="flex-grow">
+                  <Routes>
+                    <Route path="/" element={<Home searchQuery={searchQuery} onOpenAssistant={() => setAssistantOpen(true)} />} />
+                    <Route path="/login" element={<Login />} />
+                    <Route path="/register" element={<Register />} />
+                    <Route path="/products/:id" element={<ProductDetail />} />
+                    <Route path="/cart" element={<Cart />} />
+                    <Route path="/checkout" element={<Checkout />} />
 
-                  {/* Protected Delivery Route */}
-                  <Route path="/delivery" element={
-                    <ProtectedRoute>
-                      <DeliveryPartnerDashboard />
-                    </ProtectedRoute>
-                  } />
-                </Routes>
-              </main>
+                    <Route
+                      path="/profile"
+                      element={
+                        <ProtectedRoute>
+                          <Profile />
+                        </ProtectedRoute>
+                      }
+                    />
+                    <Route
+                      path="/orders/:id/tracking"
+                      element={
+                        <ProtectedRoute>
+                          <OrderTracking />
+                        </ProtectedRoute>
+                      }
+                    />
+                    <Route path="*" element={<Navigate to="/" replace />} />
+                  </Routes>
+                </main>
 
-              <Footer />
-            </div>
-          </Router>
-        </CartProvider>
-      </AuthProvider>
+                <Footer />
+                <AiShoppingAssistantDrawer open={assistantOpen} onClose={() => setAssistantOpen(false)} />
+              </div>
+            </Router>
+          </CartProvider>
+        </AuthProvider>
+      </StoreProvider>
     </ThemeProvider>
   );
 }
 
 export default App;
-

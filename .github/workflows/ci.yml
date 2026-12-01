@@ -1,0 +1,35 @@
+name: Khushi Kirana CI
+
+on:
+  push:
+    branches: [main, dev/production-upgrade]
+  pull_request:
+    branches: [main]
+
+jobs:
+  backend-tests:
+    runs-on: ubuntu-latest
+    services:
+      mongodb:
+        image: mongo:7.0
+        ports:
+          - 27017:27017
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+      - run: npm install --prefix backend
+      - run: npm test --prefix backend
+
+  web-builds:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+      - run: npm install --prefix frontend --legacy-peer-deps
+      - run: npm run build --prefix frontend
+      - run: npm install --prefix admin-web --legacy-peer-deps
+      - run: npm run build --prefix admin-web

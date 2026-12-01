@@ -1,91 +1,62 @@
 import React, { useEffect, useState } from 'react';
+import { ALLOWED_CATEGORIES } from '@khushi/shared';
 import API from '../services/api.js';
+import { useStore } from '../context/StoreContext.jsx';
+
+const FALLBACK_CATEGORIES = ALLOWED_CATEGORIES.map((name) => ({ name }));
 
 const CategoryList = ({ selectedCategory, onSelectCategory }) => {
-  const [categories, setCategories] = useState([]);
-  const [loading, setLoading] = useState(true);
+  const { lang, strings, lowBandwidth } = useStore();
+  const [categories, setCategories] = useState(FALLBACK_CATEGORIES);
 
   useEffect(() => {
-    const fetchCategories = async () => {
-      try {
-        const { data } = await API.get('/products/categories');
-        setCategories(data);
-      } catch (error) {
-        console.error('Error fetching categories, using fallback:', error);
-        // Fallback categories list
-        setCategories([
-          { name: 'Fruits & Vegetables', image: 'https://images.unsplash.com/photo-1610832958506-ee56336191d8?w=100' },
-          { name: 'Rice & Grains', image: 'https://images.unsplash.com/photo-1586201375761-83865001e31c?w=100' },
-          { name: 'Atta & Flour', image: 'https://images.unsplash.com/photo-1574316071802-0d684efa7bf5?w=100' },
-          { name: 'Pulses & Dal', image: 'https://images.unsplash.com/photo-1546833999-b9f581a1996d?w=100' },
-          { name: 'Oil & Ghee', image: 'https://images.unsplash.com/photo-1622484211148-716598e04041?w=100' },
-          { name: 'Spices & Masala', image: 'https://images.unsplash.com/photo-1596797038530-2c107229654b?w=100' },
-          { name: 'Snacks & Namkeen', image: 'https://images.unsplash.com/photo-1599490659213-e2b9527bb087?w=100' },
-          { name: 'Biscuits & Bakery', image: 'https://images.unsplash.com/photo-1558961309-db6f1a3eb84d?w=100' },
-          { name: 'Tea & Coffee', image: 'https://images.unsplash.com/photo-1541167760496-1628856ab772?w=100' },
-          { name: 'Dry Fruits', image: 'https://images.unsplash.com/photo-1596547609652-9cf5d8d76921?w=100' },
-          { name: 'Noodles & Pasta', image: 'https://images.unsplash.com/photo-1612966608967-312ba599102e?w=100' }
-        ]);
-      } finally {
-        setLoading(false);
-      }
-    };
-
-    fetchCategories();
+    API.get('/products/categories')
+      .then(({ data }) => {
+        if (Array.isArray(data) && data.length > 0) {
+          setCategories(data.filter((c) => ALLOWED_CATEGORIES.includes(c.name)));
+        }
+      })
+      .catch(() => {
+        // use safe fallback
+      });
   }, []);
 
-  if (loading) {
-    return (
-      <div className="flex space-x-4 overflow-x-auto pb-4 scrollbar-hide">
-        {[...Array(8)].map((_, i) => (
-          <div key={i} className="flex-shrink-0 flex flex-col items-center space-y-2">
-            <div className="w-16 h-16 rounded-full bg-gray-200 dark:bg-slate-800 animate-pulse"></div>
-            <div className="w-20 h-4 bg-gray-200 dark:bg-slate-800 rounded animate-pulse"></div>
-          </div>
-        ))}
-      </div>
-    );
-  }
+  const getCatLabel = (cat) => {
+    if (lang === 'hi' && cat.nameHi) return cat.nameHi;
+    if (lang === 'gu' && cat.nameGu) return cat.nameGu;
+    if (lang === 'hi-Latn' && cat.nameHinglish) return cat.nameHinglish;
+    return strings.categoryNames?.[cat.name] || cat.name;
+  };
 
   return (
-    <div className="flex items-center space-x-4 overflow-x-auto pb-4 scrollbar-thin scrollbar-thumb-gray-200 dark:scrollbar-thumb-slate-800">
-      {/* "All" button */}
+    <div className="flex flex-wrap gap-3">
       <button
+        type="button"
         onClick={() => onSelectCategory('')}
-        className="flex-shrink-0 flex flex-col items-center space-y-2 cursor-pointer focus:outline-none group"
-      >
-        <div className={`w-16 h-16 rounded-2xl flex items-center justify-center font-bold text-sm shadow-sm transition-all duration-300 border ${
+        className={`min-h-[48px] px-5 py-2.5 rounded-2xl font-bold text-sm border-2 transition flex items-center gap-2 ${
           selectedCategory === ''
-            ? 'bg-primary-500 border-primary-500 text-white scale-105'
-            : 'bg-white dark:bg-slate-900 border-gray-200 dark:border-slate-800 text-gray-700 dark:text-gray-300 hover:border-primary-400'
-        }`}>
-          ✨ All
-        </div>
-        <span className="text-xs font-semibold text-gray-600 dark:text-gray-300 group-hover:text-primary-500 transition-colors">
-          Show All
-        </span>
+            ? 'bg-emerald-600 border-emerald-600 text-white shadow'
+            : 'bg-white dark:bg-slate-900 border-emerald-200 dark:border-slate-700 text-slate-800 dark:text-slate-100 hover:border-emerald-500'
+        }`}
+      >
+        <span>{strings.allItems}</span>
       </button>
 
       {categories.map((cat) => (
         <button
           key={cat.name}
+          type="button"
           onClick={() => onSelectCategory(cat.name)}
-          className="flex-shrink-0 flex flex-col items-center space-y-2 cursor-pointer focus:outline-none group"
+          className={`min-h-[48px] px-4 py-2 rounded-2xl font-bold text-sm border-2 transition flex items-center gap-2.5 ${
+            selectedCategory === cat.name
+              ? 'bg-emerald-600 border-emerald-600 text-white shadow'
+              : 'bg-white dark:bg-slate-900 border-emerald-200 dark:border-slate-700 text-slate-800 dark:text-slate-100 hover:border-emerald-500'
+          }`}
         >
-          <div className={`w-16 h-16 rounded-2xl overflow-hidden shadow-sm transition-all duration-300 border ${
-            selectedCategory === cat.name
-              ? 'border-primary-500 ring-2 ring-primary-500 scale-105'
-              : 'border-gray-200 dark:border-slate-800 hover:border-primary-400'
-          }`}>
-            <img src={cat.image} alt={cat.name} className="w-full h-full object-cover" />
-          </div>
-          <span className={`text-xs font-semibold max-w-[85px] text-center line-clamp-1 group-hover:text-primary-500 transition-colors ${
-            selectedCategory === cat.name
-              ? 'text-primary-600 dark:text-primary-400 font-bold'
-              : 'text-gray-600 dark:text-gray-300'
-          }`}>
-            {cat.name}
-          </span>
+          {!lowBandwidth && cat.image && (
+            <img src={cat.image} alt={getCatLabel(cat)} className="w-7 h-7 rounded-lg object-cover" loading="lazy" />
+          )}
+          <span>{getCatLabel(cat)}</span>
         </button>
       ))}
     </div>

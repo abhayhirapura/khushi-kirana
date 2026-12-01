@@ -1,0 +1,39 @@
+{
+  "expo": {
+    "name": "Khushi Kirana",
+    "slug": "khushi-kirana-customer",
+    "version": "2.0.0",
+    "orientation": "portrait",
+    "scheme": "khushikirana",
+    "userInterfaceStyle": "light",
+    "splash": {
+      "backgroundColor": "#15803d",
+      "resizeMode": "contain"
+    },
+    "ios": {
+      "supportsTablet": true,
+      "bundleIdentifier": "com.khushikirana.customer",
+      "infoPlist": {
+        "NSMicrophoneUsageDescription": "Used for Hindi, Gujarati, and English voice grocery search.",
+        "NSSpeechRecognitionUsageDescription": "Used to convert your spoken grocery list into search terms."
+      }
+    },
+    "android": {
+      "package": "com.khushikirana.customer",
+      "adaptiveIcon": {
+        "backgroundColor": "#15803d"
+      },
+      "permissions": [
+        "android.permission.RECORD_AUDIO",
+        "android.permission.POST_NOTIFICATIONS"
+      ]
+    },
+    "plugins": [
+      "expo-secure-store",
+      "expo-notifications"
+    ],
+    "extra": {
+      "apiBaseUrl": "https://api.khushikirana.com/api/v1"
+    }
+  }
+}

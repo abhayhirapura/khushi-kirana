@@ -1,0 +1,270 @@
+import React, { useState } from 'react';
+import AdminAPI from '../api.js';
+import { BookOpen, Users, BarChart3, Bot, Shield, Download, RotateCcw, Check } from 'lucide-react';
+
+export function KhataPanel({ accounts, onRefresh }) {
+  const [repayAmt, setRepayAmt] = useState({});
+  const [msg, setMsg] = useState('');
+
+  const handleRepay = async (customerId) => {
+    const rupees = Number(repayAmt[customerId] || 0);
+    if (rupees <= 0) return;
+    await AdminAPI.post(`/admin/khata/${customerId}/repay`, {
+      amountPaise: Math.round(rupees * 100),
+      method: 'repayment_cash'
+    });
+    setMsg('Repayment recorded on append-only ledger!');
+    setRepayAmt({ ...repayAmt, [customerId]: '' });
+    onRefresh();
+  };
+
+  return (
+    <div className="space-y-4">
+      <h2 className="text-lg font-black flex items-center gap-2"><BookOpen className="w-5 h-5 text-emerald-600" /> Digital Khata (ग्राहकों का हिसाब)</h2>
+      {msg && <p className="p-3 rounded-xl bg-emerald-50 text-emerald-800 font-bold text-sm">{msg}</p>}
+      <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+        {accounts.map((c) => (
+          <div key={c._id} className="bg-white p-4 rounded-2xl border-2 border-emerald-100 space-y-3">
+            <div className="flex justify-between">
+              <div>
+                <div className="font-black">{c.name}</div>
+                <div className="text-xs text-slate-500">{c.phone} • {c.customerCode}</div>
+              </div>
+              <div className="text-right">
+                <div className="text-lg font-black text-red-600">₹{((c.khataBalancePaise || 0) / 100).toFixed(2)}</div>
+                <div className="text-xs text-slate-500">Limit: ₹{((c.khataCreditLimitPaise || 0) / 100).toFixed(0)}</div>
+              </div>
+            </div>
+            <div className="flex gap-2">
+              <input
+                type="number"
+                placeholder="Repayment ₹"
+                value={repayAmt[c._id] || ''}
+                onChange={(e) => setRepayAmt({ ...repayAmt, [c._id]: e.target.value })}
+                className="flex-1 min-h-[40px] px-3 rounded-xl border text-sm"
+              />
+              <button type="button" onClick={() => handleRepay(c._id)} className="min-h-[40px] px-4 rounded-xl bg-emerald-600 text-white font-bold text-sm">
+                Receive Cash
+              </button>
+            </div>
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+export function CrmPanel({ customers, onRefresh }) {
+  const handleApproveKhata = async (c) => {
+    const limit = window.prompt('Set Credit Limit in ₹:', String((c.khataCreditLimitPaise || 500000) / 100));
+    if (limit === null) return;
+    await AdminAPI.put(`/admin/customers/${c._id}`, {
+      khataApproved: true,
+      khataCreditLimitPaise: Math.round(Number(limit) * 100)
+    });
+    onRefresh();
+  };
+
+  return (
+    <div className="space-y-4">
+      <h2 className="text-lg font-black flex items-center gap-2"><Users className="w-5 h-5 text-emerald-600" /> Customer CRM</h2>
+      <div className="bg-white rounded-2xl border overflow-x-auto">
+        <table className="w-full text-sm text-left">
+          <thead className="bg-slate-50 text-xs uppercase text-slate-500">
+            <tr>
+              <th className="p-3">Customer</th>
+              <th className="p-3">Orders</th>
+              <th className="p-3">Total Spend</th>
+              <th className="p-3">Khata Status</th>
+              <th className="p-3">Action</th>
+            </tr>
+          </thead>
+          <tbody>
+            {customers.map((c) => (
+              <tr key={c._id} className="border-t">
+                <td className="p-3"><div className="font-bold">{c.name}</div><div className="text-xs text-slate-500">{c.phone} • {c.customerCode}</div></td>
+                <td className="p-3">{c.totalOrders}</td>
+                <td className="p-3 font-bold">₹{((c.totalSpendPaise || 0) / 100).toFixed(0)}</td>
+                <td className="p-3">{c.khataApproved ? `Approved (₹${((c.khataCreditLimitPaise || 0) / 100).toFixed(0)})` : 'Not Approved'}</td>
+                <td className="p-3">
+                  <button type="button" onClick={() => handleApproveKhata(c)} className="px-3 py-1.5 rounded-lg bg-emerald-50 text-emerald-800 font-bold text-xs border border-emerald-200">
+                    Manage Khata
+                  </button>
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  );
+}
+
+export function AccountingAndPricingPanel({ report, priceHistory, onRefresh }) {
+  const [expTitle, setExpTitle] = useState('');
+  const [expCat, setExpCat] = useState('Electricity');
+  const [expAmt, setExpAmt] = useState('');
+
+  const handleAddExpense = async (e) => {
+    e.preventDefault();
+    await AdminAPI.post('/admin/expenses', {
+      title: expTitle,
+      category: expCat,
+      amountPaise: Math.round(Number(expAmt) * 100)
+    });
+    setExpTitle('');
+    setExpAmt('');
+    onRefresh();
+  };
+
+  const handleDownloadBackup = async () => {
+    const { data } = await AdminAPI.get('/admin/backup/export');
+    const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `khushi-kirana-backup-${new Date().toISOString().slice(0, 10)}.json`;
+    a.click();
+  };
+
+  return (
+    <div className="space-y-6">
+      <div className="flex flex-wrap justify-between items-center gap-3">
+        <h2 className="text-lg font-black flex items-center gap-2"><BarChart3 className="w-5 h-5 text-emerald-600" /> Accounting, P&L & Pricing Engine</h2>
+        <div className="flex gap-2">
+          <a href="/api/admin/accounting/export/orders.csv" className="min-h-[40px] px-4 rounded-xl border font-bold text-xs flex items-center gap-1.5 bg-white">
+            <Download className="w-4 h-4" /> Orders CSV
+          </a>
+          <button type="button" onClick={handleDownloadBackup} className="min-h-[40px] px-4 rounded-xl bg-slate-900 text-white font-bold text-xs flex items-center gap-1.5">
+            <Download className="w-4 h-4" /> Full Backup JSON
+          </button>
+        </div>
+      </div>
+
+      {report && (
+        <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
+          <div className="bg-white p-4 rounded-2xl border"><div className="text-xs text-slate-500 font-bold">Net Revenue</div><div className="text-xl font-black text-emerald-700">₹{(report.revenue.netRevenuePaise / 100).toFixed(0)}</div></div>
+          <div className="bg-white p-4 rounded-2xl border"><div className="text-xs text-slate-500 font-bold">COGS</div><div className="text-xl font-black">₹{(report.profitability.cogsPaise / 100).toFixed(0)}</div></div>
+          <div className="bg-white p-4 rounded-2xl border"><div className="text-xs text-slate-500 font-bold">Gross Profit</div><div className="text-xl font-black text-emerald-700">₹{(report.profitability.grossProfitPaise / 100).toFixed(0)}</div></div>
+          <div className="bg-white p-4 rounded-2xl border"><div className="text-xs text-slate-500 font-bold">Net Profit Estimate</div><div className="text-xl font-black text-blue-700">₹{(report.profitability.netProfitEstimatePaise / 100).toFixed(0)}</div></div>
+        </div>
+      )}
+
+      <form onSubmit={handleAddExpense} className="bg-white p-4 rounded-2xl border flex flex-wrap gap-3 items-center">
+        <span className="font-bold text-sm">Record Business Expense:</span>
+        <select value={expCat} onChange={(e) => setExpCat(e.target.value)} className="min-h-[40px] px-3 rounded-xl border text-sm font-bold">
+          {['Rent', 'Electricity', 'Salary', 'Transport', 'Packaging', 'Maintenance', 'Other'].map((c) => <option key={c}>{c}</option>)}
+        </select>
+        <input type="text" required placeholder="Expense Description" value={expTitle} onChange={(e) => setExpTitle(e.target.value)} className="flex-1 min-h-[40px] px-3 rounded-xl border text-sm" />
+        <input type="number" required placeholder="Amount ₹" value={expAmt} onChange={(e) => setExpAmt(e.target.value)} className="w-32 min-h-[40px] px-3 rounded-xl border text-sm" />
+        <button type="submit" className="min-h-[40px] px-4 rounded-xl bg-emerald-600 text-white font-bold text-sm">Add Expense</button>
+      </form>
+
+      {/* Price History & Exception Queue */}
+      <div className="bg-white p-5 rounded-2xl border space-y-3">
+        <h3 className="font-black">Automated Price Changes & Exception Review</h3>
+        {priceHistory.slice(0, 15).map((ph) => (
+          <div key={ph._id} className="flex flex-wrap items-center justify-between gap-2 p-3 rounded-xl bg-slate-50 text-xs">
+            <div>
+              <strong>{ph.product?.name || 'Product'}</strong>: ₹{(ph.previousSellingPricePaise / 100).toFixed(0)} → ₹{(ph.newSellingPricePaise / 100).toFixed(0)} ({ph.changePercent}%)
+              <span className="ml-2 px-2 py-0.5 rounded bg-slate-200 font-bold uppercase">{ph.status}</span>
+            </div>
+            <div className="flex gap-2">
+              {ph.status === 'pending_approval' && (
+                <button type="button" onClick={async () => { await AdminAPI.post(`/admin/pricing/history/${ph._id}/approve`); onRefresh(); }} className="px-3 py-1 rounded bg-emerald-600 text-white font-bold flex items-center gap-1">
+                  <Check className="w-3 h-3" /> Approve
+                </button>
+              )}
+              {ph.status === 'published' && (
+                <button type="button" onClick={async () => { await AdminAPI.post(`/admin/pricing/history/${ph._id}/rollback`); onRefresh(); }} className="px-3 py-1 rounded border border-red-300 text-red-600 font-bold flex items-center gap-1">
+                  <RotateCcw className="w-3 h-3" /> Rollback
+                </button>
+              )}
+            </div>
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+export function AiBusinessAssistantPanel({ settings, onRefresh }) {
+  const [question, setQuestion] = useState('');
+  const [answer, setAnswer] = useState(null);
+  const [twoFaSetup, setTwoFaSetup] = useState(null);
+  const [twoFaCode, setTwoFaCode] = useState('');
+
+  const handleAsk = async (e) => {
+    e.preventDefault();
+    const { data } = await AdminAPI.post('/admin/ai-assistant', { question });
+    setAnswer(data);
+  };
+
+  const toggleAutoPilot = async (key) => {
+    await AdminAPI.put('/admin/settings', {
+      autoPilotConfig: { ...settings.autoPilotConfig, [key]: !settings.autoPilotConfig?.[key] }
+    });
+    onRefresh();
+  };
+
+  return (
+    <div className="space-y-6">
+      <div className="bg-white p-5 rounded-2xl border-2 border-emerald-100 space-y-3">
+        <h2 className="text-lg font-black flex items-center gap-2"><Bot className="w-5 h-5 text-emerald-600" /> AI Shopkeeper Business Assistant (बोलकर काम करें)</h2>
+        <div className="flex flex-wrap gap-2">
+          {['Aaj kitni sale hui?', 'Kaunsa saman khatam hone wala hai?', 'Kis customer ka udhaar pending hai?', 'Kitne orders packing mein hain?'].map((q) => (
+            <button key={q} type="button" onClick={() => setQuestion(q)} className="px-3 py-1.5 rounded-xl bg-emerald-50 text-emerald-800 text-xs font-bold border border-emerald-200">
+              {q}
+            </button>
+          ))}
+        </div>
+        <form onSubmit={handleAsk} className="flex gap-2">
+          <input type="text" value={question} onChange={(e) => setQuestion(e.target.value)} placeholder="Ask any business question..." className="flex-1 min-h-[48px] px-4 rounded-xl border-2 border-emerald-200 font-medium" />
+          <button type="submit" className="min-h-[48px] px-6 rounded-xl bg-emerald-600 text-white font-black">Ask</button>
+        </form>
+        {answer && (
+          <div className="p-4 rounded-xl bg-emerald-50 border border-emerald-200 text-sm font-bold text-emerald-950">
+            {answer.answer}
+          </div>
+        )}
+      </div>
+
+      {/* Auto-Pilot & Security Controls */}
+      {settings?.autoPilotConfig && (
+        <div className="bg-white p-5 rounded-2xl border space-y-3">
+          <h3 className="font-black">AI Auto-Pilot Automation Settings</h3>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+            {Object.entries(settings.autoPilotConfig)
+              .filter(([, val]) => typeof val === 'boolean')
+              .map(([key, val]) => (
+                <label key={key} className="flex items-center justify-between p-3 rounded-xl bg-slate-50 text-sm font-bold cursor-pointer">
+                  <span>{key}</span>
+                  <input type="checkbox" checked={val} onChange={() => toggleAutoPilot(key)} className="w-5 h-5 accent-emerald-600" />
+                </label>
+              ))}
+          </div>
+        </div>
+      )}
+
+      {/* Admin 2FA Setup */}
+      <div className="bg-white p-5 rounded-2xl border space-y-3">
+        <h3 className="font-black flex items-center gap-2"><Shield className="w-5 h-5 text-emerald-600" /> Two-Factor Authentication (2FA)</h3>
+        {!twoFaSetup ? (
+          <button type="button" onClick={async () => { const { data } = await AdminAPI.post('/admin/auth/2fa/setup'); setTwoFaSetup(data); }} className="min-h-[44px] px-4 rounded-xl bg-slate-900 text-white font-bold text-sm">
+            Setup Authenticator 2FA
+          </button>
+        ) : (
+          <div className="space-y-2 text-sm">
+            <p className="font-mono bg-slate-100 p-2 rounded">Secret: {twoFaSetup.secret}</p>
+            <div className="flex gap-2">
+              <input type="text" placeholder="6-digit code" value={twoFaCode} onChange={(e) => setTwoFaCode(e.target.value)} className="min-h-[44px] px-3 rounded-xl border font-bold" />
+              <button type="button" onClick={async () => { await AdminAPI.post('/admin/auth/2fa/enable', { code: twoFaCode }); alert('2FA Enabled!'); setTwoFaSetup(null); }} className="min-h-[44px] px-4 rounded-xl bg-emerald-600 text-white font-bold">
+                Verify & Enable
+              </button>
+            </div>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}

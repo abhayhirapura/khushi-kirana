@@ -1,11 +1,15 @@
+import http from 'http';
 import express from 'express';
 import cors from 'cors';
-import dotenv from 'dotenv';
 import path from 'path';
 import { fileURLToPath } from 'url';
+import { Server as SocketIOServer } from 'socket.io';
 import connectDB from './config/db.js';
+import { config } from './config/env.js';
+import { openApiSpec } from './config/openapi.js';
+import { securityHeaders, noSqlSanitizer, apiRateLimiter } from './middleware/securityMiddleware.js';
+import { setSocketIO } from './services/notificationService.js';
 
-// Route imports
 import authRoutes from './routes/authRoutes.js';
 import productRoutes from './routes/productRoutes.js';
 import cartRoutes from './routes/cartRoutes.js';
@@ -13,81 +17,118 @@ import wishlistRoutes from './routes/wishlistRoutes.js';
 import orderRoutes from './routes/orderRoutes.js';
 import paymentRoutes from './routes/paymentRoutes.js';
 import adminRoutes from './routes/adminRoutes.js';
+import posRoutes from './routes/posRoutes.js';
 
-dotenv.config();
+export function createApp() {
+  const app = express();
 
-// Connect to MongoDB
-connectDB();
+  app.set('trust proxy', 1);
+  app.use(securityHeaders);
 
-const app = express();
+  const allowedOrigins = new Set([...config.customerOrigins, ...config.adminOrigins]);
+  app.use(cors({
+    origin(origin, callback) {
+      if (!origin || config.nodeEnv !== 'production' || allowedOrigins.has(origin)) {
+        return callback(null, true);
+      }
+      return callback(new Error(`CORS origin denied: ${origin}`));
+    },
+    credentials: true
+  }));
 
-// Middleware
-app.use(cors({
-  origin: '*', // Allow all origins for production ease, can restrict if needed
-  credentials: true
-}));
-app.use(express.json());
-
-// Routes
-app.use('/api/auth', authRoutes);
-app.use('/api/products', productRoutes);
-app.use('/api/cart', cartRoutes);
-app.use('/api/wishlist', wishlistRoutes);
-app.use('/api/orders', orderRoutes);
-app.use('/api/payments', paymentRoutes);
-app.use('/api/admin', adminRoutes);
-
-const __filename = fileURLToPath(import.meta.url);
-const __dirname = path.dirname(__filename);
-
-// Health check endpoint
-app.get('/api/health', (req, res) => {
-  res.json({ 
-    message: 'Khusi Kirana API is running smoothly!',
-    owner: 'Annu Rajawat Heerapura',
-    timestamp: new Date()
-  });
-});
-
-// Serve frontend static assets in production
-if (process.env.NODE_ENV === 'production') {
-  const frontendDistPath = path.join(__dirname, '../../frontend/dist');
-  app.use(express.static(frontendDistPath));
-  
-  app.get('*', (req, res, next) => {
-    if (req.originalUrl.startsWith('/api')) {
-      return next();
+  app.use(express.json({
+    limit: '2mb',
+    verify(req, _res, buf) {
+      if (req.originalUrl.includes('/webhooks/razorpay')) {
+        req.rawBody = buf;
+      }
     }
-    res.sendFile(path.join(frontendDistPath, 'index.html'));
+  }));
+  app.use(express.urlencoded({ extended: true, limit: '2mb' }));
+  app.use(noSqlSanitizer);
+  app.use('/api', apiRateLimiter);
+
+  // Health & OpenAPI Docs
+  const healthHandler = (_req, res) => {
+    res.json({
+      status: 'ok',
+      service: 'Khushi Kirana API',
+      version: '2.0.0',
+      paymentMode: config.paymentMode,
+      timestamp: new Date().toISOString()
+    });
+  };
+  app.get('/api/health', healthHandler);
+  app.get('/api/v1/health', healthHandler);
+  app.get('/api/openapi.json', (_req, res) => res.json(openApiSpec));
+  app.get('/api/docs', (_req, res) => {
+    res.send(`<!doctype html><html><head><title>Khushi Kirana API Docs</title></head><body style="font-family:sans-serif;max-width:900px;margin:2rem auto;padding:1rem"><h1>Khushi Kirana API v2.0</h1><p>OpenAPI JSON: <a href="/api/openapi.json">/api/openapi.json</a></p><pre>${JSON.stringify(openApiSpec.paths, null, 2)}</pre></body></html>`);
   });
-} else {
-  app.get('/', (req, res) => {
-    res.json({ 
-      message: 'Khusi Kirana API is running smoothly (Development Mode)!',
-      owner: 'Annu Rajawat Heerapura',
-      timestamp: new Date()
+
+  // Mount API routes on both /api/v1 and /api for clean versioning + backwards compatibility
+  for (const prefix of ['/api/v1', '/api']) {
+    app.use(`${prefix}/auth`, authRoutes);
+    app.use(`${prefix}/products`, productRoutes);
+    app.use(`${prefix}/cart`, cartRoutes);
+    app.use(`${prefix}/wishlist`, wishlistRoutes);
+    app.use(`${prefix}/orders`, orderRoutes);
+    app.use(`${prefix}/payments`, paymentRoutes);
+    app.use(`${prefix}/admin`, adminRoutes);
+    app.use(`${prefix}/pos`, posRoutes);
+  }
+
+  // Serve self-hosted static assets (e.g. kirana SVG product illustrations)
+  const __filename = fileURLToPath(import.meta.url);
+  const __dirname = path.dirname(__filename);
+  app.use('/images', express.static(path.join(__dirname, '../public/images')));
+
+  // Serve customer frontend static assets in production
+  if (config.nodeEnv === 'production') {
+    const frontendDistPath = path.join(__dirname, '../../frontend/dist');
+    app.use(express.static(frontendDistPath));
+    app.get('*', (req, res, next) => {
+      if (req.originalUrl.startsWith('/api')) return next();
+      res.sendFile(path.join(frontendDistPath, 'index.html'));
+    });
+  }
+
+  // 404 & Error Handlers
+  app.use((req, res, next) => {
+    res.status(404);
+    next(new Error(`Not Found - ${req.originalUrl}`));
+  });
+
+  app.use((err, _req, res, _next) => {
+    const statusCode = res.statusCode && res.statusCode !== 200 ? res.statusCode : (err.statusCode || 500);
+    res.status(statusCode).json({
+      message: err.message || 'Internal server error',
+      stack: config.nodeEnv === 'production' ? undefined : err.stack
     });
   });
+
+  return app;
 }
 
-// Custom 404 Route handler
-app.use((req, res, next) => {
-  const error = new Error(`Not Found - ${req.originalUrl}`);
-  res.status(404);
-  next(error);
-});
+const isDirectExecution = process.argv[1] && fileURLToPath(import.meta.url) === path.resolve(process.argv[1]);
 
-// Global Error Handler
-app.use((err, req, res, next) => {
-  const statusCode = res.statusCode === 200 ? 500 : res.statusCode;
-  res.status(statusCode).json({
-    message: err.message,
-    stack: process.env.NODE_ENV === 'production' ? null : err.stack
+if (isDirectExecution) {
+  await connectDB();
+  const app = createApp();
+  const server = http.createServer(app);
+
+  const io = new SocketIOServer(server, {
+    cors: { origin: [...config.customerOrigins, ...config.adminOrigins], credentials: true }
   });
-});
+  setSocketIO(io);
 
-const PORT = process.env.PORT || 5001;
+  io.on('connection', (socket) => {
+    socket.on('join:user', (userId) => { if (userId) socket.join(`user:${userId}`); });
+    socket.on('join:order', (orderId) => { if (orderId) socket.join(`order:${orderId}`); });
+    socket.on('join:shopkeeper', () => { socket.join('shopkeeper'); });
+    socket.on('join:storefront', () => { socket.join('storefront'); });
+  });
 
-app.listen(PORT, () => {
-  console.log(`Server running in ${process.env.NODE_ENV || 'development'} mode on port ${PORT}`);
-});
+  server.listen(config.port, () => {
+    console.log(`Khushi Kirana API v2 running in ${config.nodeEnv} mode on port ${config.port}`);
+  });
+}

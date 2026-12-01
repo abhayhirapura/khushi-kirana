@@ -1,0 +1,16 @@
+{
+  "name": "@khushi/shared",
+  "version": "2.0.0",
+  "type": "module",
+  "main": "./src/index.js",
+  "types": "./src/index.d.ts",
+  "exports": {
+    ".": "./src/index.js",
+    "./taxonomy": "./src/taxonomy.js",
+    "./prohibitedPolicy": "./src/prohibitedPolicy.js",
+    "./units": "./src/units.js",
+    "./orderStateMachine": "./src/orderStateMachine.js",
+    "./i18n": "./src/i18n/index.js",
+    "./search": "./src/search.js"
+  }
+}

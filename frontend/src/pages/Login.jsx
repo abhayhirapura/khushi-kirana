@@ -1,203 +1,206 @@
 import React, { useState } from 'react';
 import { Link, useNavigate, useLocation } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext.jsx';
-import { Mail, Lock, AlertCircle, ArrowRight } from 'lucide-react';
+import { useStore } from '../context/StoreContext.jsx';
+import { Smartphone, KeyRound, ArrowRight } from 'lucide-react';
 
 const Login = () => {
-  const { login } = useAuth();
+  const { requestOtp, verifyOtp, login } = useAuth();
+  const { strings } = useStore();
   const navigate = useNavigate();
   const location = useLocation();
+  const redirect = new URLSearchParams(location.search).get('redirect') || '/';
 
-  const [email, setEmail] = useState('');
+  const [mode, setMode] = useState('otp'); // 'otp' | 'password'
+  const [phone, setPhone] = useState('');
+  const [name, setName] = useState('');
+  const [otp, setOtp] = useState('');
+  const [otpSent, setOtpSent] = useState(false);
+  const [devOtpHint, setDevOtpHint] = useState('');
+  const [identifier, setIdentifier] = useState('');
   const [password, setPassword] = useState('');
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
 
-  // Forgot password states
-  const [showForgot, setShowForgot] = useState(false);
-  const [forgotEmail, setForgotEmail] = useState('');
-  const [forgotSuccess, setForgotSuccess] = useState('');
-  const [forgotError, setForgotError] = useState('');
-
-  const redirect = new URLSearchParams(location.search).get('redirect') || '/';
-
-  const handleSubmit = async (e) => {
+  const handleRequestOtp = async (e) => {
     e.preventDefault();
     setError('');
     setLoading(true);
-
     try {
-      await login(email, password);
-      navigate(redirect);
+      const data = await requestOtp(phone, name);
+      setOtpSent(true);
+      if (data.devOtp) setDevOtpHint(`Dev OTP: ${data.devOtp}`);
     } catch (err) {
-      setError(err.response?.data?.message || 'Invalid email or password. Please try again.');
+      setError(err.response?.data?.message || 'Could not send OTP');
     } finally {
       setLoading(false);
     }
   };
 
-  const handleForgotSubmit = async (e) => {
+  const handleVerifyOtp = async (e) => {
     e.preventDefault();
-    setForgotError('');
-    setForgotSuccess('');
-
-    if (!forgotEmail) {
-      return setForgotError('Please enter your email.');
-    }
-
+    setError('');
+    setLoading(true);
     try {
-      // Mock API link sent success
-      setForgotSuccess('A password recovery email has been sent to your inbox (Mocked).');
-      setForgotEmail('');
+      await verifyOtp(phone, otp, name);
+      navigate(redirect);
     } catch (err) {
-      setForgotError(err.response?.data?.message || 'Something went wrong.');
+      setError(err.response?.data?.message || 'OTP verification failed');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handlePasswordLogin = async (e) => {
+    e.preventDefault();
+    setError('');
+    setLoading(true);
+    try {
+      await login(identifier, password);
+      navigate(redirect);
+    } catch (err) {
+      setError(err.response?.data?.message || 'Login failed');
+    } finally {
+      setLoading(false);
     }
   };
 
   return (
-    <div className="min-h-[80vh] flex items-center justify-center px-4 py-12 bg-slate-50 dark:bg-darkBg transition-colors duration-300">
-      <div className="w-full max-w-md bg-white dark:bg-slate-900 border border-gray-200 dark:border-slate-800 rounded-3xl p-8 shadow-xl relative overflow-hidden">
-        
-        {/* Glassmorphic decor */}
-        <div className="absolute -top-10 -right-10 w-24 h-24 rounded-full bg-primary-500/10 blur-xl pointer-events-none"></div>
-        <div className="absolute -bottom-10 -left-10 w-24 h-24 rounded-full bg-accent-500/10 blur-xl pointer-events-none"></div>
+    <div className="max-w-md mx-auto px-4 py-12">
+      <div className="bg-white dark:bg-slate-900 rounded-3xl border-2 border-emerald-100 dark:border-slate-800 p-6 sm:p-8 shadow-lg space-y-6">
+        <div className="text-center">
+          <h1 className="text-2xl font-black text-emerald-700">{strings.brandName}</h1>
+          <p className="text-sm font-semibold text-slate-500 mt-1">{strings.loginWithMobile}</p>
+        </div>
 
-        {!showForgot ? (
-          <>
-            <div className="text-center mb-8 relative z-10">
-              <h2 className="text-3xl font-black text-gray-900 dark:text-white">Welcome Back</h2>
-              <p className="text-sm text-gray-400 dark:text-gray-500 mt-2">
-                Log in to shop fresh groceries and track orders!
-              </p>
-            </div>
+        <div className="grid grid-cols-2 gap-2 bg-emerald-50 dark:bg-slate-800 p-1 rounded-xl">
+          <button
+            type="button"
+            onClick={() => setMode('otp')}
+            className={`min-h-[44px] rounded-lg font-bold text-sm flex items-center justify-center gap-1.5 ${
+              mode === 'otp' ? 'bg-emerald-600 text-white shadow' : 'text-slate-600'
+            }`}
+          >
+            <Smartphone className="w-4 h-4" /> Mobile OTP
+          </button>
+          <button
+            type="button"
+            onClick={() => setMode('password')}
+            className={`min-h-[44px] rounded-lg font-bold text-sm flex items-center justify-center gap-1.5 ${
+              mode === 'password' ? 'bg-emerald-600 text-white shadow' : 'text-slate-600'
+            }`}
+          >
+            <KeyRound className="w-4 h-4" /> Password
+          </button>
+        </div>
 
-            {error && (
-              <div className="p-3 mb-6 rounded-xl bg-red-50 dark:bg-red-950/30 border border-red-200 dark:border-red-800 text-red-600 dark:text-red-400 text-xs flex items-center space-x-2">
-                <AlertCircle className="w-4 h-4 shrink-0" />
-                <span>{error}</span>
-              </div>
-            )}
+        {error && (
+          <div className="p-3 rounded-xl bg-red-50 text-red-700 border border-red-200 text-sm font-bold">
+            {error}
+          </div>
+        )}
 
-            <form onSubmit={handleSubmit} className="space-y-5 relative z-10">
+        {mode === 'otp' ? (
+          !otpSent ? (
+            <form onSubmit={handleRequestOtp} className="space-y-4">
               <div>
-                <label className="text-xs font-bold text-gray-700 dark:text-gray-300 uppercase block mb-1.5">Email Address</label>
-                <div className="relative">
-                  <input
-                    type="email"
-                    required
-                    placeholder="you@example.com"
-                    value={email}
-                    onChange={(e) => setEmail(e.target.value)}
-                    className="w-full pl-10 pr-4 py-2.5 rounded-xl border border-gray-200 dark:border-slate-800 bg-transparent text-gray-900 dark:text-white placeholder-gray-400 focus:outline-none focus:ring-2 focus:ring-primary-500 transition"
-                  />
-                  <Mail className="w-5 h-5 text-gray-400 absolute left-3.5 top-3" />
-                </div>
+                <label className="block text-sm font-bold mb-1">10-Digit Mobile Number</label>
+                <input
+                  type="tel"
+                  required
+                  value={phone}
+                  onChange={(e) => setPhone(e.target.value)}
+                  placeholder="9876543210"
+                  className="w-full min-h-[48px] px-4 rounded-xl border-2 border-emerald-200 dark:border-slate-700 bg-white dark:bg-slate-950 font-bold text-lg"
+                />
               </div>
-
               <div>
-                <div className="flex justify-between items-center mb-1.5">
-                  <label className="text-xs font-bold text-gray-700 dark:text-gray-300 uppercase">Password</label>
-                  <button
-                    type="button"
-                    onClick={() => setShowForgot(true)}
-                    className="text-xs text-primary-600 dark:text-primary-400 font-semibold hover:underline"
-                  >
-                    Forgot Password?
-                  </button>
-                </div>
-                <div className="relative">
-                  <input
-                    type="password"
-                    required
-                    placeholder="••••••••"
-                    value={password}
-                    onChange={(e) => setPassword(e.target.value)}
-                    className="w-full pl-10 pr-4 py-2.5 rounded-xl border border-gray-200 dark:border-slate-800 bg-transparent text-gray-900 dark:text-white placeholder-gray-400 focus:outline-none focus:ring-2 focus:ring-primary-500 transition"
-                  />
-                  <Lock className="w-5 h-5 text-gray-400 absolute left-3.5 top-3" />
-                </div>
+                <label className="block text-sm font-bold mb-1">Your Name (optional for returning users)</label>
+                <input
+                  type="text"
+                  value={name}
+                  onChange={(e) => setName(e.target.value)}
+                  placeholder="आपका नाम"
+                  className="w-full min-h-[48px] px-4 rounded-xl border-2 border-emerald-200 dark:border-slate-700 bg-white dark:bg-slate-950 font-medium"
+                />
               </div>
-
               <button
                 type="submit"
                 disabled={loading}
-                className="w-full py-3 rounded-xl bg-primary-600 hover:bg-primary-500 dark:bg-primary-600 dark:hover:bg-primary-500 text-white font-bold shadow-md hover:shadow-lg transition flex items-center justify-center group"
+                className="w-full min-h-[48px] rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-black flex items-center justify-center gap-2"
               >
-                {loading ? 'Logging you in...' : (
-                  <>
-                    Log In <ArrowRight className="w-4 h-4 ml-2 group-hover:translate-x-1 transition-transform" />
-                  </>
-                )}
+                <span>{loading ? 'Sending...' : strings.sendOtp}</span>
+                <ArrowRight className="w-4 h-4" />
               </button>
             </form>
-
-            <div className="mt-8 text-center text-sm text-gray-500 relative z-10">
-              Don't have an account?{' '}
-              <Link to={`/register?redirect=${redirect}`} className="text-primary-600 dark:text-primary-400 font-bold hover:underline">
-                Create one now
-              </Link>
-            </div>
-          </>
-        ) : (
-          <>
-            <div className="text-center mb-8 relative z-10">
-              <h2 className="text-3xl font-black text-gray-900 dark:text-white">Recover Password</h2>
-              <p className="text-sm text-gray-400 dark:text-gray-500 mt-2">
-                Enter your email address and we'll send you a password recovery link.
-              </p>
-            </div>
-
-            {forgotError && (
-              <div className="p-3 mb-6 rounded-xl bg-red-50 dark:bg-red-950/30 border border-red-200 dark:border-red-800 text-red-600 dark:text-red-400 text-xs flex items-center space-x-2">
-                <AlertCircle className="w-4 h-4 shrink-0" />
-                <span>{forgotError}</span>
-              </div>
-            )}
-
-            {forgotSuccess && (
-              <div className="p-3 mb-6 rounded-xl bg-green-50 dark:bg-green-950/30 border border-green-200 dark:border-green-800 text-green-700 dark:text-green-400 text-xs">
-                {forgotSuccess}
-              </div>
-            )}
-
-            <form onSubmit={handleForgotSubmit} className="space-y-5 relative z-10">
-              <div>
-                <label className="text-xs font-bold text-gray-700 dark:text-gray-300 uppercase block mb-1.5">Email Address</label>
-                <div className="relative">
-                  <input
-                    type="email"
-                    required
-                    placeholder="you@example.com"
-                    value={forgotEmail}
-                    onChange={(e) => setForgotEmail(e.target.value)}
-                    className="w-full pl-10 pr-4 py-2.5 rounded-xl border border-gray-200 dark:border-slate-800 bg-transparent text-gray-900 dark:text-white placeholder-gray-400 focus:outline-none focus:ring-2 focus:ring-primary-500 transition"
-                  />
-                  <Mail className="w-5 h-5 text-gray-400 absolute left-3.5 top-3" />
+          ) : (
+            <form onSubmit={handleVerifyOtp} className="space-y-4">
+              {devOtpHint && (
+                <div className="p-3 rounded-xl bg-emerald-50 text-emerald-900 border border-emerald-200 text-sm font-bold">
+                  {devOtpHint}
                 </div>
+              )}
+              <div>
+                <label className="block text-sm font-bold mb-1">Enter 6-digit OTP sent to {phone}</label>
+                <input
+                  type="text"
+                  required
+                  value={otp}
+                  onChange={(e) => setOtp(e.target.value)}
+                  placeholder="123456"
+                  className="w-full min-h-[48px] px-4 rounded-xl border-2 border-emerald-200 dark:border-slate-700 bg-white dark:bg-slate-950 font-black text-xl tracking-widest text-center"
+                />
               </div>
-
               <button
                 type="submit"
-                className="w-full py-3 rounded-xl bg-primary-600 hover:bg-primary-700 dark:bg-primary-600 dark:hover:bg-primary-555 text-white font-bold shadow-md transition"
+                disabled={loading}
+                className="w-full min-h-[48px] rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-black"
               >
-                Send Recovery Link
+                {loading ? 'Verifying...' : strings.verifyOtp}
               </button>
-
-              <button
-                type="button"
-                onClick={() => {
-                  setShowForgot(false);
-                  setForgotError('');
-                  setForgotSuccess('');
-                }}
-                className="w-full py-2 text-sm text-gray-500 hover:text-gray-800 dark:hover:text-gray-300 font-medium hover:underline"
-              >
-                Back to Login
+              <button type="button" onClick={() => setOtpSent(false)} className="w-full text-sm font-bold text-emerald-700">
+                Change Mobile Number
               </button>
             </form>
-          </>
+          )
+        ) : (
+          <form onSubmit={handlePasswordLogin} className="space-y-4">
+            <div>
+              <label className="block text-sm font-bold mb-1">Mobile or Email</label>
+              <input
+                type="text"
+                required
+                value={identifier}
+                onChange={(e) => setIdentifier(e.target.value)}
+                className="w-full min-h-[48px] px-4 rounded-xl border-2 border-emerald-200 dark:border-slate-700 bg-white dark:bg-slate-950"
+              />
+            </div>
+            <div>
+              <label className="block text-sm font-bold mb-1">Password</label>
+              <input
+                type="password"
+                required
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+                className="w-full min-h-[48px] px-4 rounded-xl border-2 border-emerald-200 dark:border-slate-700 bg-white dark:bg-slate-950"
+              />
+            </div>
+            <button
+              type="submit"
+              disabled={loading}
+              className="w-full min-h-[48px] rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-black"
+            >
+              {loading ? 'Logging in...' : 'Login'}
+            </button>
+          </form>
         )}
 
+        <div className="text-center text-sm text-slate-600 pt-2 border-t">
+          New customer?{' '}
+          <Link to="/register" className="text-emerald-700 font-black hover:underline">
+            Create Account
+          </Link>
+        </div>
       </div>
     </div>
   );

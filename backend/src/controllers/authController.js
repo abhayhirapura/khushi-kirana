@@ -1,266 +1,499 @@
-import User from '../models/User.js';
+import crypto from 'crypto';
+import User, { ADMIN_ROLES } from '../models/User.js';
 import generateToken from '../utils/generateToken.js';
+import { config } from '../config/env.js';
+import { generateBase32Secret, verifyTotpCode } from '../utils/totp.js';
+import { recordAudit } from '../services/auditService.js';
 
-// @desc    Register a new user
-// @route   POST /api/auth/register
-// @access  Public
-export const registerUser = async (req, res) => {
-  const { name, email, password } = req.body;
+function sanitizeCustomerUser(user, token = null) {
+  const obj = {
+    _id: user._id,
+    customerCode: user.customerCode,
+    name: user.name,
+    phone: user.phone,
+    email: user.email,
+    role: user.role,
+    preferredLanguage: user.preferredLanguage,
+    loyaltyPoints: user.loyaltyPoints || 0,
+    referralCode: user.referralCode,
+    khataApproved: Boolean(user.khataApproved),
+    khataCreditLimitPaise: user.khataApproved ? user.khataCreditLimitPaise || 0 : 0,
+    khataBalancePaise: user.khataApproved ? user.khataBalancePaise || 0 : 0,
+    addresses: user.addresses || [],
+    notificationConsent: user.notificationConsent
+  };
+  if (token) obj.token = token;
+  return obj;
+}
 
+// ─── CUSTOMER AUTHENTICATION ─────────────────────────────────────────────────
+
+export const registerCustomer = async (req, res) => {
   try {
-    const userExists = await User.findOne({ email });
-
-    if (userExists) {
-      return res.status(400).json({ message: 'User already exists' });
+    const { name, email, phone, password, preferredLanguage, referralCode } = req.body;
+    if (!name || (!email && !phone)) {
+      return res.status(400).json({ message: 'Name and either phone or email are required' });
     }
 
-    // Set first registered user as admin for easy initial testing, others as regular users
-    const isFirstUser = (await User.countDocuments({})) === 0;
-    const role = isFirstUser ? 'admin' : 'user';
+    const orFilters = [];
+    if (email) orFilters.push({ email: email.toLowerCase() });
+    if (phone) orFilters.push({ phone });
+    const existing = await User.findOne({ $or: orFilters });
+    if (existing) {
+      return res.status(409).json({ message: 'Account with this phone or email already exists' });
+    }
 
+    let referrer = null;
+    if (referralCode) {
+      referrer = await User.findOne({ referralCode: referralCode.toUpperCase() });
+    }
+
+    // Security: public registration ALWAYS assigns 'customer' role (never admin)
     const user = await User.create({
       name,
-      email,
-      password,
-      role
+      email: email || undefined,
+      phone: phone || undefined,
+      password: password || undefined,
+      role: 'customer',
+      preferredLanguage: preferredLanguage || 'hi',
+      referredBy: referrer?._id || undefined,
+      loyaltyPoints: referrer ? 25 : 0
     });
 
-    if (user) {
-      res.status(201).json({
-        _id: user._id,
-        name: user.name,
-        email: user.email,
-        role: user.role,
-        token: generateToken(user._id)
-      });
-    } else {
-      res.status(400).json({ message: 'Invalid user data' });
+    if (referrer) {
+      referrer.loyaltyPoints = (referrer.loyaltyPoints || 0) + 50;
+      await referrer.save();
     }
+
+    const token = generateToken(user);
+    res.status(201).json(sanitizeCustomerUser(user, token));
   } catch (error) {
     res.status(500).json({ message: error.message });
   }
 };
 
-// @desc    Auth user & get token
-// @route   POST /api/auth/login
-// @access  Public
-export const authUser = async (req, res) => {
-  const { email, password } = req.body;
-
+export const loginCustomer = async (req, res) => {
   try {
-    const user = await User.findOne({ email });
-
-    if (user && (await user.matchPassword(password))) {
-      res.json({
-        _id: user._id,
-        name: user.name,
-        email: user.email,
-        role: user.role,
-        token: generateToken(user._id)
-      });
-    } else {
-      res.status(401).json({ message: 'Invalid email or password' });
+    const { email, phone, password } = req.body;
+    if ((email && typeof email !== 'string') || (phone && typeof phone !== 'string') || typeof password !== 'string') {
+      return res.status(400).json({ message: 'Valid string credentials are required' });
     }
+    const identifier = email ? { email: email.toLowerCase() } : phone ? { phone } : null;
+    if (!identifier || !password) {
+      return res.status(400).json({ message: 'Phone/email and password are required' });
+    }
+
+    const user = await User.findOne(identifier);
+    if (!user) {
+      return res.status(401).json({ message: 'Invalid credentials' });
+    }
+    if (user.isLocked()) {
+      return res.status(423).json({ message: 'Account temporarily locked due to repeated failed attempts' });
+    }
+
+    const matched = await user.matchPassword(password);
+    if (!matched) {
+      user.loginAttempts = (user.loginAttempts || 0) + 1;
+      if (user.loginAttempts >= 5) {
+        user.lockUntil = new Date(Date.now() + 15 * 60 * 1000);
+      }
+      await user.save();
+      return res.status(401).json({ message: 'Invalid credentials' });
+    }
+
+    user.loginAttempts = 0;
+    user.lockUntil = undefined;
+    await user.save();
+
+    const token = generateToken(user);
+    res.json(sanitizeCustomerUser(user, token));
   } catch (error) {
     res.status(500).json({ message: error.message });
   }
 };
 
-// @desc    Get user profile
-// @route   GET /api/auth/profile
-// @access  Private
+export const requestMobileOtp = async (req, res) => {
+  try {
+    const { phone, name } = req.body;
+    const cleanedPhone = String(phone || '').replace(/\D/g, '').slice(-10);
+    if (cleanedPhone.length !== 10) {
+      return res.status(400).json({ message: 'Please enter a valid 10-digit mobile number' });
+    }
+
+    let user = await User.findOne({ phone: cleanedPhone });
+    if (!user) {
+      user = await User.create({
+        name: name?.trim() || `Customer ${cleanedPhone.slice(-4)}`,
+        phone: cleanedPhone,
+        role: 'customer'
+      });
+    }
+
+    const otp = String(crypto.randomInt(100000, 999999));
+    user.otpHash = crypto.createHash('sha256').update(otp).digest('hex');
+    user.otpExpiresAt = new Date(Date.now() + 5 * 60 * 1000);
+    user.otpAttempts = 0;
+    await user.save();
+
+    // Never expose OTP in production responses or logs
+    const response = {
+      message: 'OTP sent to your mobile number',
+      expiresInSeconds: 300
+    };
+    if (config.nodeEnv === 'test') {
+      response.testOtp = otp;
+    } else if (config.nodeEnv === 'development') {
+      response.devHint = 'OTP generated in dev mode (configure SMS provider for live delivery)';
+      response.devOtp = otp;
+    }
+
+    res.json(response);
+  } catch (error) {
+    res.status(500).json({ message: error.message });
+  }
+};
+
+export const verifyMobileOtp = async (req, res) => {
+  try {
+    const { phone, otp, name } = req.body;
+    const cleanedPhone = String(phone || '').replace(/\D/g, '').slice(-10);
+    const user = await User.findOne({ phone: cleanedPhone });
+
+    if (!user || !user.otpHash || !user.otpExpiresAt) {
+      return res.status(400).json({ message: 'Please request a fresh OTP first' });
+    }
+    if (user.otpExpiresAt < new Date()) {
+      return res.status(400).json({ message: 'OTP expired. Please request a new one.' });
+    }
+    if ((user.otpAttempts || 0) >= 5) {
+      return res.status(429).json({ message: 'Too many wrong OTP attempts. Request a new OTP.' });
+    }
+
+    const hash = crypto.createHash('sha256').update(String(otp || '').trim()).digest('hex');
+    if (hash !== user.otpHash) {
+      user.otpAttempts = (user.otpAttempts || 0) + 1;
+      await user.save();
+      return res.status(401).json({ message: 'Incorrect OTP' });
+    }
+
+    if (name && name.trim()) user.name = name.trim();
+    user.isPhoneVerified = true;
+    user.otpHash = undefined;
+    user.otpExpiresAt = undefined;
+    user.otpAttempts = 0;
+    await user.save();
+
+    const token = generateToken(user);
+    res.json(sanitizeCustomerUser(user, token));
+  } catch (error) {
+    res.status(500).json({ message: error.message });
+  }
+};
+
 export const getUserProfile = async (req, res) => {
-  try {
-    const user = await User.findById(req.user._id);
-
-    if (user) {
-      res.json({
-        _id: user._id,
-        name: user.name,
-        email: user.email,
-        role: user.role,
-        addresses: user.addresses
-      });
-    } else {
-      res.status(404).json({ message: 'User not found' });
-    }
-  } catch (error) {
-    res.status(500).json({ message: error.message });
-  }
+  const user = await User.findById(req.user._id);
+  if (!user) return res.status(404).json({ message: 'User not found' });
+  res.json(sanitizeCustomerUser(user));
 };
 
-// @desc    Update user profile
-// @route   PUT /api/auth/profile
-// @access  Private
 export const updateUserProfile = async (req, res) => {
   try {
     const user = await User.findById(req.user._id);
+    if (!user) return res.status(404).json({ message: 'User not found' });
 
-    if (user) {
-      user.name = req.body.name || user.name;
-      user.email = req.body.email || user.email;
-      if (req.body.password) {
-        user.password = req.body.password;
-      }
-
-      const updatedUser = await user.save();
-
-      res.json({
-        _id: updatedUser._id,
-        name: updatedUser.name,
-        email: updatedUser.email,
-        role: updatedUser.role,
-        token: generateToken(updatedUser._id)
-      });
-    } else {
-      res.status(404).json({ message: 'User not found' });
+    if (req.body.name) user.name = req.body.name;
+    if (req.body.email) user.email = req.body.email;
+    if (req.body.preferredLanguage) user.preferredLanguage = req.body.preferredLanguage;
+    if (req.body.notificationConsent) {
+      user.notificationConsent = { ...user.notificationConsent, ...req.body.notificationConsent };
     }
+    if (req.body.expoPushToken && !user.expoPushTokens.includes(req.body.expoPushToken)) {
+      user.expoPushTokens.push(req.body.expoPushToken);
+    }
+    if (req.body.password) {
+      user.password = req.body.password;
+      user.tokenVersion = (user.tokenVersion || 0) + 1;
+    }
+
+    await user.save();
+    const token = generateToken(user);
+    res.json(sanitizeCustomerUser(user, token));
   } catch (error) {
     res.status(500).json({ message: error.message });
   }
 };
 
-// @desc    Get user addresses
-// @route   GET /api/auth/addresses
-// @access  Private
 export const getUserAddresses = async (req, res) => {
-  try {
-    const user = await User.findById(req.user._id);
-    if (user) {
-      res.json(user.addresses);
-    } else {
-      res.status(404).json({ message: 'User not found' });
-    }
-  } catch (error) {
-    res.status(500).json({ message: error.message });
-  }
+  const user = await User.findById(req.user._id).select('addresses');
+  if (!user) return res.status(404).json({ message: 'User not found' });
+  res.json(user.addresses);
 };
 
-// @desc    Add shipping address
-// @route   POST /api/auth/addresses
-// @access  Private
 export const addAddress = async (req, res) => {
-  const { street, city, state, zipCode, label, latitude, longitude, isDefault } = req.body;
-
   try {
     const user = await User.findById(req.user._id);
+    if (!user) return res.status(404).json({ message: 'User not found' });
 
-    if (user) {
-      if (isDefault) {
-        // Set all other addresses isDefault to false
-        user.addresses.forEach(addr => addr.isDefault = false);
-      }
-
-      // If this is the only address, set it as default
-      const shouldBeDefault = user.addresses.length === 0 ? true : isDefault;
-
-      user.addresses.push({
-        street,
-        city,
-        state,
-        zipCode,
-        label: label || 'Home',
-        latitude,
-        longitude,
-        isDefault: shouldBeDefault
-      });
-      await user.save();
-      res.status(201).json(user.addresses);
-    } else {
-      res.status(404).json({ message: 'User not found' });
+    if (req.body.isDefault) {
+      user.addresses.forEach((a) => { a.isDefault = false; });
     }
+    const isDefault = user.addresses.length === 0 ? true : Boolean(req.body.isDefault);
+
+    user.addresses.push({
+      label: req.body.label || 'Home',
+      recipientName: req.body.recipientName || user.name,
+      phone: req.body.phone || user.phone || '',
+      village: req.body.village || '',
+      mohalla: req.body.mohalla || '',
+      street: req.body.street,
+      landmark: req.body.landmark || '',
+      city: req.body.city || 'Jaipur',
+      district: req.body.district || 'Jaipur',
+      state: req.body.state || 'Rajasthan',
+      zipCode: req.body.zipCode,
+      latitude: req.body.latitude,
+      longitude: req.body.longitude,
+      isDefault
+    });
+
+    await user.save();
+    res.status(201).json(user.addresses);
   } catch (error) {
-    res.status(500).json({ message: error.message });
+    res.status(400).json({ message: error.message });
   }
 };
 
-// @desc    Update shipping address
-// @route   PUT /api/auth/addresses/:id
-// @access  Private
 export const updateAddress = async (req, res) => {
-  const { street, city, state, zipCode, label, latitude, longitude, isDefault } = req.body;
-
   try {
     const user = await User.findById(req.user._id);
+    if (!user) return res.status(404).json({ message: 'User not found' });
 
-    if (user) {
-      const address = user.addresses.id(req.params.id);
+    const addr = user.addresses.id(req.params.id);
+    if (!addr) return res.status(404).json({ message: 'Address not found' });
 
-      if (address) {
-        address.street = street || address.street;
-        address.city = city || address.city;
-        address.state = state || address.state;
-        address.zipCode = zipCode || address.zipCode;
-        address.label = label || address.label;
-        if (latitude !== undefined) address.latitude = latitude;
-        if (longitude !== undefined) address.longitude = longitude;
-
-        if (isDefault) {
-          user.addresses.forEach(addr => {
-            if (addr._id.toString() !== req.params.id) {
-              addr.isDefault = false;
-            }
-          });
-          address.isDefault = true;
-        } else {
-          address.isDefault = isDefault !== undefined ? isDefault : address.isDefault;
-        }
-
-        await user.save();
-        res.json(user.addresses);
-      } else {
-        res.status(404).json({ message: 'Address not found' });
-      }
-    } else {
-      res.status(404).json({ message: 'User not found' });
+    const fields = ['label', 'recipientName', 'phone', 'village', 'mohalla', 'street', 'landmark', 'city', 'district', 'state', 'zipCode', 'latitude', 'longitude'];
+    for (const f of fields) {
+      if (req.body[f] !== undefined) addr[f] = req.body[f];
     }
+    if (req.body.isDefault) {
+      user.addresses.forEach((a) => { a.isDefault = a._id.toString() === req.params.id; });
+    }
+
+    await user.save();
+    res.json(user.addresses);
   } catch (error) {
-    res.status(500).json({ message: error.message });
+    res.status(400).json({ message: error.message });
   }
 };
 
-// @desc    Delete shipping address
-// @route   DELETE /api/auth/addresses/:id
-// @access  Private
 export const deleteAddress = async (req, res) => {
-  try {
-    const user = await User.findById(req.user._id);
+  const user = await User.findById(req.user._id);
+  if (!user) return res.status(404).json({ message: 'User not found' });
 
-    if (user) {
-      // Filter out address
-      user.addresses = user.addresses.filter(addr => addr._id.toString() !== req.params.id);
-      
-      // If default was deleted, set default to first address
-      if (user.addresses.length > 0 && !user.addresses.some(addr => addr.isDefault)) {
-        user.addresses[0].isDefault = true;
-      }
-
-      await user.save();
-      res.json(user.addresses);
-    } else {
-      res.status(404).json({ message: 'User not found' });
-    }
-  } catch (error) {
-    res.status(500).json({ message: error.message });
+  user.addresses = user.addresses.filter((a) => a._id.toString() !== req.params.id);
+  if (user.addresses.length > 0 && !user.addresses.some((a) => a.isDefault)) {
+    user.addresses[0].isDefault = true;
   }
+  await user.save();
+  res.json(user.addresses);
 };
 
-// @desc    Forgot password request UI handler
-// @route   POST /api/auth/forgot-password
-// @access  Public
-export const forgotPassword = async (req, res) => {
-  const { email } = req.body;
+export const exportMyData = async (req, res) => {
+  const user = await User.findById(req.user._id).select('-password -otpHash -twoFactorSecret -internalNotes').lean();
+  const { default: Order } = await import('../models/Order.js');
+  const orders = await Order.find({ customer: req.user._id }).lean();
+  res.json({
+    exportedAt: new Date().toISOString(),
+    profile: user,
+    orders: orders.map((o) => Order.toCustomerDTO(o))
+  });
+};
+
+export const deleteMyAccount = async (req, res) => {
+  const user = await User.findById(req.user._id);
+  if (!user) return res.status(404).json({ message: 'User not found' });
+  if ((user.khataBalancePaise || 0) > 0) {
+    return res.status(400).json({ message: 'Please settle pending Khata balance before closing your account' });
+  }
+  user.name = 'Deleted Customer';
+  user.email = undefined;
+  user.phone = undefined;
+  user.addresses = [];
+  user.expoPushTokens = [];
+  user.isActive = false;
+  user.tokenVersion = (user.tokenVersion || 0) + 1;
+  await user.save();
+  res.json({ message: 'Account deactivated and personal contact details removed' });
+};
+
+// ─── PRIVATE SHOPKEEPER / ADMIN AUTHENTICATION ───────────────────────────────
+
+export const bootstrapOwnerAccount = async (req, res) => {
   try {
-    const user = await User.findOne({ email });
-    if (!user) {
-      return res.status(404).json({ message: 'User with this email does not exist' });
+    const ownerCount = await User.countDocuments({ role: { $in: ['owner', 'admin'] } });
+    if (ownerCount > 0) {
+      return res.status(403).json({ message: 'Owner account already exists. Use private admin portal to add staff.' });
     }
-    // We return a mock success response containing a link for demonstration / simple flow
-    res.json({
-      message: 'Password reset link sent to your email (Mocked).',
-      mockLink: `/reset-password/${user._id}`
+
+    const secretHeader = req.headers['x-admin-bootstrap-secret'];
+    if (config.adminBootstrapSecret && secretHeader !== config.adminBootstrapSecret) {
+      return res.status(403).json({ message: 'Invalid bootstrap authorization secret' });
+    }
+    if (!config.adminBootstrapSecret && config.nodeEnv === 'production') {
+      return res.status(403).json({ message: 'ADMIN_BOOTSTRAP_SECRET must be set to initialize owner in production' });
+    }
+
+    const { name, email, phone, password } = req.body;
+    if (!name || !password || (!email && !phone)) {
+      return res.status(400).json({ message: 'Name, password, and email/phone are required' });
+    }
+
+    const owner = await User.create({
+      name,
+      email: email?.toLowerCase(),
+      phone,
+      password,
+      role: 'owner',
+      isPhoneVerified: true
+    });
+
+    await recordAudit({
+      actor: owner,
+      action: 'owner_bootstrap',
+      entityType: 'User',
+      entityId: owner._id,
+      req
+    });
+
+    const token = generateToken(owner, { twoFactorVerified: true, isAdminSession: true });
+    res.status(201).json({
+      _id: owner._id,
+      name: owner.name,
+      email: owner.email,
+      phone: owner.phone,
+      role: owner.role,
+      twoFactorEnabled: owner.twoFactorEnabled,
+      token
     });
   } catch (error) {
     res.status(500).json({ message: error.message });
   }
+};
+
+export const loginAdminPortal = async (req, res) => {
+  try {
+    const { email, phone, password, totpCode } = req.body;
+    if ((email && typeof email !== 'string') || (phone && typeof phone !== 'string') || typeof password !== 'string') {
+      return res.status(400).json({ message: 'Valid string credentials are required' });
+    }
+    const identifier = email ? { email: email.toLowerCase() } : phone ? { phone } : null;
+    if (!identifier || !password) {
+      return res.status(400).json({ message: 'Credentials required' });
+    }
+
+    const user = await User.findOne(identifier);
+    if (!user || !ADMIN_ROLES.includes(user.role)) {
+      return res.status(401).json({ message: 'Invalid shopkeeper credentials' });
+    }
+    if (!user.isActive) {
+      return res.status(403).json({ message: 'Account disabled by owner' });
+    }
+    if (user.isLocked()) {
+      return res.status(423).json({ message: 'Account locked due to too many failed login attempts' });
+    }
+
+    const matched = await user.matchPassword(password);
+    if (!matched) {
+      user.loginAttempts = (user.loginAttempts || 0) + 1;
+      if (user.loginAttempts >= 5) {
+        user.lockUntil = new Date(Date.now() + 15 * 60 * 1000);
+      }
+      await user.save();
+      await recordAudit({
+        actor: user,
+        action: 'admin_login_failed',
+        entityType: 'User',
+        entityId: user._id,
+        req
+      });
+      return res.status(401).json({ message: 'Invalid shopkeeper credentials' });
+    }
+
+    if (user.twoFactorEnabled) {
+      if (!totpCode) {
+        return res.status(200).json({
+          requires2FA: true,
+          message: 'Enter your 6-digit 2FA authenticator code'
+        });
+      }
+      const valid2FA = verifyTotpCode(user.twoFactorSecret, totpCode);
+      if (!valid2FA) {
+        return res.status(401).json({ message: 'Invalid 2FA code' });
+      }
+    }
+
+    user.loginAttempts = 0;
+    user.lockUntil = undefined;
+    await user.save();
+
+    await recordAudit({
+      actor: user,
+      action: 'admin_login_success',
+      entityType: 'User',
+      entityId: user._id,
+      req
+    });
+
+    const token = generateToken(user, {
+      twoFactorVerified: true,
+      isAdminSession: true
+    });
+
+    res.json({
+      _id: user._id,
+      name: user.name,
+      email: user.email,
+      phone: user.phone,
+      role: user.role,
+      twoFactorEnabled: user.twoFactorEnabled,
+      token
+    });
+  } catch (error) {
+    res.status(500).json({ message: error.message });
+  }
+};
+
+export const setupAdmin2FA = async (req, res) => {
+  const user = await User.findById(req.user._id);
+  if (!user) return res.status(404).json({ message: 'User not found' });
+
+  const secret = generateBase32Secret();
+  user.twoFactorSecret = secret;
+  await user.save();
+
+  const otpAuthUri = `otpauth://totp/KhushiKirana:${encodeURIComponent(user.email || user.phone || user.name)}?secret=${secret}&issuer=KhushiKirana`;
+  res.json({ secret, otpAuthUri });
+};
+
+export const enableAdmin2FA = async (req, res) => {
+  const { code } = req.body;
+  const user = await User.findById(req.user._id);
+  if (!user || !user.twoFactorSecret) {
+    return res.status(400).json({ message: '2FA setup has not been initiated' });
+  }
+  if (!verifyTotpCode(user.twoFactorSecret, code)) {
+    return res.status(400).json({ message: 'Invalid verification code' });
+  }
+  user.twoFactorEnabled = true;
+  await user.save();
+  await recordAudit({ actor: user, action: 'admin_2fa_enabled', entityType: 'User', entityId: user._id, req });
+  res.json({ message: 'Two-factor authentication enabled successfully', twoFactorEnabled: true });
+};
+
+export const revokeAllSessions = async (req, res) => {
+  const user = await User.findById(req.user._id);
+  user.tokenVersion = (user.tokenVersion || 0) + 1;
+  await user.save();
+  await recordAudit({ actor: user, action: 'sessions_revoked', entityType: 'User', entityId: user._id, req });
+  res.json({ message: 'All previous sessions invalidated' });
 };

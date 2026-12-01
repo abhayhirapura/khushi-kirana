@@ -1,20 +1,169 @@
 import express from 'express';
+import multer from 'multer';
 import {
-  getDashboardStats,
-  getUsers,
-  updateUserRole,
-  deleteUser
+  bootstrapOwnerAccount,
+  loginAdminPortal,
+  setupAdmin2FA,
+  enableAdmin2FA,
+  revokeAllSessions
+} from '../controllers/authController.js';
+import {
+  adminGetProducts,
+  adminCategorizePreview,
+  adminCreateProduct,
+  adminUpdateProduct,
+  adminBulkImportProducts,
+  adminDeleteProduct
+} from '../controllers/productController.js';
+import {
+  adminGetOrders,
+  adminUpdateOrderStatus,
+  adminTogglePackingItem,
+  adminVerifyPickupHandover,
+  adminProposePartialFulfilment
+} from '../controllers/orderController.js';
+import {
+  adminRefundOrder,
+  adminPaymentReconciliation
+} from '../controllers/paymentController.js';
+import {
+  getAdminDashboardStats,
+  getStoreSettings,
+  updateStoreSettings,
+  toggleDeliveryInstant,
+  adminSearchCustomers,
+  adminGetCustomerDetail,
+  adminUpdateCustomerCrm,
+  adminListStaff,
+  adminCreateStaff,
+  adminUpdateStaffRole,
+  adminGetPricingRules,
+  adminCreatePricingRule,
+  adminGetPriceHistory,
+  adminApprovePriceHistory,
+  adminRollbackPriceHistory,
+  adminInventoryAnalytics,
+  adminAdjustStock,
+  adminGetAuditLogs,
+  adminManageCoupons,
+  adminGetProductRequests,
+  adminExportBackup
 } from '../controllers/adminController.js';
-import { protect, admin } from '../middleware/authMiddleware.js';
+import {
+  getKhataAccounts,
+  getCustomerKhataLedger,
+  recordKhataRepayment,
+  listSuppliers,
+  createSupplier,
+  updateSupplier,
+  listSupplierInvoices,
+  scanSupplierInvoice,
+  applyScannedInvoice,
+  rollbackScannedInvoice,
+  listExpenses,
+  createExpense,
+  getAccountingReport,
+  exportOrdersCsv,
+  adminAiAssistant,
+  getMyNotifications,
+  getAiStatus,
+  listPurchaseOrders,
+  createPurchaseOrder,
+  approvePurchaseOrder,
+  recordSupplierPayment
+} from '../controllers/khataSupplierAccountingController.js';
+import { protect, requireAdminSession, requireRoles } from '../middleware/authMiddleware.js';
+import { authRateLimiter } from '../middleware/securityMiddleware.js';
+import { config } from '../config/env.js';
+
+const upload = multer({
+  storage: multer.memoryStorage(),
+  limits: { fileSize: config.uploadMaxMb * 1024 * 1024 }
+});
 
 const router = express.Router();
 
-router.use(protect);
-router.use(admin);
+// Private Shopkeeper Auth Endpoints
+router.post('/auth/bootstrap-owner', authRateLimiter, bootstrapOwnerAccount);
+router.post('/auth/login', authRateLimiter, loginAdminPortal);
 
-router.get('/stats', getDashboardStats);
-router.get('/users', getUsers);
-router.put('/users/:id/role', updateUserRole);
-router.delete('/users/:id', deleteUser);
+// All routes below require authenticated Private Admin Portal session
+router.use(protect, requireAdminSession);
+
+router.post('/auth/2fa/setup', setupAdmin2FA);
+router.post('/auth/2fa/enable', enableAdmin2FA);
+router.post('/auth/logout-all', revokeAllSessions);
+
+// Dashboard & Settings
+router.get('/stats', getAdminDashboardStats);
+router.get('/settings', getStoreSettings);
+router.put('/settings', requireRoles('owner', 'admin'), updateStoreSettings);
+router.put('/delivery-toggle', toggleDeliveryInstant);
+router.get('/notifications', getMyNotifications);
+
+// Products & Categorization
+router.get('/products', adminGetProducts);
+router.post('/products/categorize-preview', adminCategorizePreview);
+router.post('/products', adminCreateProduct);
+router.post('/products/bulk-import', upload.single('file'), adminBulkImportProducts);
+router.put('/products/:id', adminUpdateProduct);
+router.delete('/products/:id', adminDeleteProduct);
+
+// Orders & Pickup Handover & Refunds
+router.get('/orders', adminGetOrders);
+router.put('/orders/:id/status', adminUpdateOrderStatus);
+router.put('/orders/:id/pack-item', adminTogglePackingItem);
+router.post('/orders/:id/verify-pickup', adminVerifyPickupHandover);
+router.post('/orders/:id/partial-fulfilment', adminProposePartialFulfilment);
+router.post('/orders/:id/refund', adminRefundOrder);
+
+// Inventory & Pricing Engine
+router.get('/inventory/analytics', adminInventoryAnalytics);
+router.post('/inventory/adjust', adminAdjustStock);
+router.get('/pricing/rules', adminGetPricingRules);
+router.post('/pricing/rules', adminCreatePricingRule);
+router.get('/pricing/history', adminGetPriceHistory);
+router.post('/pricing/history/:id/approve', adminApprovePriceHistory);
+router.post('/pricing/history/:id/rollback', adminRollbackPriceHistory);
+
+// Suppliers & Universal AI Invoice Scanner
+router.get('/suppliers', listSuppliers);
+router.post('/suppliers', createSupplier);
+router.put('/suppliers/:id', updateSupplier);
+router.post('/suppliers/:id/payments', recordSupplierPayment);
+router.get('/purchase-orders', listPurchaseOrders);
+router.post('/purchase-orders', createPurchaseOrder);
+router.post('/purchase-orders/:id/approve', approvePurchaseOrder);
+router.get('/ai-status', getAiStatus);
+router.get('/invoices', listSupplierInvoices);
+router.post('/invoices/scan', upload.single('file'), scanSupplierInvoice);
+router.post('/invoices/:id/apply', applyScannedInvoice);
+router.post('/invoices/:id/rollback', rollbackScannedInvoice);
+
+// Digital Khata
+router.get('/khata/accounts', getKhataAccounts);
+router.get('/khata/:customerId', getCustomerKhataLedger);
+router.post('/khata/:customerId/repay', recordKhataRepayment);
+
+// Customer CRM & Staff RBAC
+router.get('/customers', adminSearchCustomers);
+router.get('/customers/:id', adminGetCustomerDetail);
+router.put('/customers/:id', adminUpdateCustomerCrm);
+router.get('/staff', requireRoles('owner', 'admin'), adminListStaff);
+router.post('/staff', requireRoles('owner', 'admin'), adminCreateStaff);
+router.put('/staff/:id', requireRoles('owner', 'admin'), adminUpdateStaffRole);
+
+// Accounting, Expenses, Payments, Coupons, Audit, AI Assistant, Backup
+router.get('/expenses', listExpenses);
+router.post('/expenses', createExpense);
+router.get('/accounting/report', getAccountingReport);
+router.get('/accounting/export/orders.csv', exportOrdersCsv);
+router.get('/payments/reconciliation', adminPaymentReconciliation);
+router.get('/coupons', adminManageCoupons);
+router.post('/coupons', adminManageCoupons);
+router.get('/product-requests', adminGetProductRequests);
+router.get('/audit-logs', adminGetAuditLogs);
+router.get('/backup/export', requireRoles('owner', 'admin'), adminExportBackup);
+router.post('/ai-assistant', adminAiAssistant);
 
 export default router;

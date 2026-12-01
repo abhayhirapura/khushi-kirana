@@ -1,12 +1,19 @@
 import express from 'express';
-import { createRazorpayOrder, verifyRazorpayPayment } from '../controllers/paymentController.js';
-import { protect } from '../middleware/authMiddleware.js';
+import {
+  getPaymentConfig,
+  createRazorpayOrder,
+  verifyRazorpayPayment,
+  createTestPaymentSignature,
+  razorpayWebhook
+} from '../controllers/paymentController.js';
+import { protect, optionalAuth } from '../middleware/authMiddleware.js';
 
 const router = express.Router();
 
-router.use(protect);
-
-router.post('/razorpay/order', createRazorpayOrder);
-router.post('/razorpay/verify', verifyRazorpayPayment);
+router.get('/config', getPaymentConfig);
+router.post('/webhooks/razorpay', razorpayWebhook);
+router.post('/razorpay/order', optionalAuth, createRazorpayOrder);
+router.post('/razorpay/verify', optionalAuth, verifyRazorpayPayment);
+router.post('/razorpay/test-sign', protect, createTestPaymentSignature);
 
 export default router;

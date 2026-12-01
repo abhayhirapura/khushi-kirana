@@ -13,33 +13,52 @@ export const AuthProvider = ({ children }) => {
       if (userInfo) {
         try {
           const parsed = JSON.parse(userInfo);
-          // Verify token validity by calling profile API
           const { data } = await API.get('/auth/profile');
           setUser({ ...data, token: parsed.token });
-        } catch (error) {
-          console.error('Session expired or invalid:', error);
-          localStorage.removeItem('userInfo');
-          setUser(null);
+        } catch {
+          // If offline, keep cached user info gracefully; if 401, clear
+          if (navigator.onLine) {
+            localStorage.removeItem('userInfo');
+            setUser(null);
+          } else {
+            try {
+              setUser(JSON.parse(userInfo));
+            } catch {
+              setUser(null);
+            }
+          }
         }
       }
       setLoading(false);
     };
-
     initializeAuth();
   }, []);
 
-  const login = async (email, password) => {
-    const { data } = await API.post('/auth/login', { email, password });
+  const persistUser = (data) => {
     setUser(data);
     localStorage.setItem('userInfo', JSON.stringify(data));
     return data;
   };
 
-  const register = async (name, email, password) => {
-    const { data } = await API.post('/auth/register', { name, email, password });
-    setUser(data);
-    localStorage.setItem('userInfo', JSON.stringify(data));
+  const requestOtp = async (phone, name) => {
+    const { data } = await API.post('/auth/otp/request', { phone, name });
     return data;
+  };
+
+  const verifyOtp = async (phone, otp, name) => {
+    const { data } = await API.post('/auth/otp/verify', { phone, otp, name });
+    return persistUser(data);
+  };
+
+  const login = async (identifier, password) => {
+    const payload = identifier.includes('@') ? { email: identifier, password } : { phone: identifier, password };
+    const { data } = await API.post('/auth/login', payload);
+    return persistUser(data);
+  };
+
+  const register = async ({ name, email, phone, password, referralCode }) => {
+    const { data } = await API.post('/auth/register', { name, email, phone, password, referralCode });
+    return persistUser(data);
   };
 
   const logout = () => {
@@ -47,16 +66,32 @@ export const AuthProvider = ({ children }) => {
     setUser(null);
   };
 
+  const refreshProfile = async () => {
+    const { data } = await API.get('/auth/profile');
+    const updated = { ...data, token: user?.token };
+    return persistUser(updated);
+  };
+
   const updateProfile = async (profileData) => {
     const { data } = await API.put('/auth/profile', profileData);
-    const updated = { ...data, token: user.token };
-    setUser(updated);
-    localStorage.setItem('userInfo', JSON.stringify(updated));
-    return updated;
+    return persistUser(data);
   };
 
   return (
-    <AuthContext.Provider value={{ user, loading, login, register, logout, updateProfile, setUser }}>
+    <AuthContext.Provider
+      value={{
+        user,
+        loading,
+        requestOtp,
+        verifyOtp,
+        login,
+        register,
+        logout,
+        refreshProfile,
+        updateProfile,
+        setUser
+      }}
+    >
       {children}
     </AuthContext.Provider>
   );

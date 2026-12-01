@@ -1,22 +1,27 @@
 import express from 'express';
 import {
-  registerUser,
-  authUser,
+  registerCustomer,
+  loginCustomer,
+  requestMobileOtp,
+  verifyMobileOtp,
   getUserProfile,
   updateUserProfile,
   getUserAddresses,
   addAddress,
   updateAddress,
   deleteAddress,
-  forgotPassword
+  exportMyData,
+  deleteMyAccount
 } from '../controllers/authController.js';
 import { protect } from '../middleware/authMiddleware.js';
+import { authRateLimiter } from '../middleware/securityMiddleware.js';
 
 const router = express.Router();
 
-router.post('/register', registerUser);
-router.post('/login', authUser);
-router.post('/forgot-password', forgotPassword);
+router.post('/register', authRateLimiter, registerCustomer);
+router.post('/login', authRateLimiter, loginCustomer);
+router.post('/otp/request', authRateLimiter, requestMobileOtp);
+router.post('/otp/verify', authRateLimiter, verifyMobileOtp);
 
 router.route('/profile')
   .get(protect, getUserProfile)
@@ -29,5 +34,8 @@ router.route('/addresses')
 router.route('/addresses/:id')
   .put(protect, updateAddress)
   .delete(protect, deleteAddress);
+
+router.get('/export-data', protect, exportMyData);
+router.delete('/account', protect, deleteMyAccount);
 
 export default router;

@@ -1,83 +1,709 @@
+import crypto from 'crypto';
+import {
+  calculateLineTax,
+  isValidFulfillmentTransition
+} from '@khushi/shared';
 import Order from '../models/Order.js';
 import Product from '../models/Product.js';
 import Cart from '../models/Cart.js';
+import User from '../models/User.js';
+import StoreSettings from '../models/StoreSettings.js';
+import { Coupon } from '../models/Operations.js';
+import { KhataLedgerEntry } from '../models/Khata.js';
+import { atomicDeductInventory, restoreInventory } from '../services/inventoryService.js';
+import { processOrderRefund } from '../services/paymentService.js';
+import { emitRealtimeEvent, sendNotification } from '../services/notificationService.js';
+import { recordAudit } from '../services/auditService.js';
 
-// @desc    Create a new order
-// @route   POST /api/orders
-// @access  Private
+export const getPublicStoreConfig = async (_req, res) => {
+  const settings = await StoreSettings.getSingleton();
+  res.json({
+    storeName: settings.storeName,
+    taglineHi: settings.taglineHi,
+    taglineEn: settings.taglineEn,
+    phone: settings.phone,
+    whatsappNumber: settings.whatsappNumber,
+    address: settings.address,
+    openingHours: settings.openingHours,
+    isTemporarilyPaused: settings.isTemporarilyPaused,
+    pauseReason: settings.pauseReason,
+    pickupConfig: settings.pickupConfig,
+    deliveryConfig: {
+      enabled: Boolean(settings.deliveryConfig?.enabled && !settings.deliveryConfig?.paused),
+      paused: Boolean(settings.deliveryConfig?.paused),
+      feePaise: settings.deliveryConfig?.feePaise || 0,
+      freeAbovePaise: settings.deliveryConfig?.freeAbovePaise || 0,
+      minOrderPaise: settings.deliveryConfig?.minOrderPaise || 0,
+      serviceablePincodes: settings.deliveryConfig?.serviceablePincodes || [],
+      slots: settings.deliveryConfig?.slots || []
+    },
+    apkDownloadUrl: settings.apkDownloadUrl || ''
+  });
+};
+
+/**
+ * Deterministic backend checkout pricing preview & order creation.
+ * Never trusts frontend prices, totals, or discounts.
+ */
 export const createOrder = async (req, res) => {
-  const {
-    orderItems,
-    shippingAddress,
-    paymentMethod,
-    pricing
-  } = req.body;
-
-  if (!orderItems || orderItems.length === 0) {
-    return res.status(400).json({ message: 'No order items' });
-  }
-
   try {
-    // Check inventory stock before finalizing
-    for (const item of orderItems) {
-      const product = await Product.findById(item.product);
-      if (!product) {
-        return res.status(404).json({ message: `Product ${item.name} not found` });
-      }
-      if (product.stock < item.quantity) {
-        return res.status(400).json({ message: `Insufficient stock for ${item.name}. Available: ${product.stock}` });
+    const {
+      orderItems,
+      fulfillmentType = 'pickup',
+      pickupDetails = {},
+      deliveryDetails = {},
+      paymentMethod = 'pay_at_store',
+      couponCode = '',
+      redeemLoyaltyPoints = 0,
+      guestContact = null,
+      source = 'web',
+      idempotencyKey = null
+    } = req.body;
+
+    if (idempotencyKey) {
+      const existing = await Order.findOne({ idempotencyKey });
+      if (existing) {
+        return res.status(200).json(Order.toCustomerDTO(existing));
       }
     }
 
-    // Deduct stock
-    for (const item of orderItems) {
-      await Product.findByIdAndUpdate(item.product, {
-        $inc: { stock: -item.quantity }
+    if (!Array.isArray(orderItems) || orderItems.length === 0) {
+      return res.status(400).json({ message: 'Order must include at least one item' });
+    }
+
+    const settings = await StoreSettings.getSingleton();
+    if (settings.isTemporarilyPaused) {
+      return res.status(503).json({
+        message: settings.pauseReason || 'Store is temporarily paused. Please try again shortly.'
       });
     }
 
-    const order = new Order({
-      user: req.user._id,
-      orderItems,
-      shippingAddress,
-      paymentMethod,
-      pricing,
-      estimatedDelivery: req.body.estimatedDelivery || undefined,
-      // If Cash on Delivery, set payment as false, status is Placed.
-      isPaid: false,
-      status: 'Placed'
-    });
-
-    const createdOrder = await order.save();
-
-    // Clear user's cart on successful checkout
-    const cart = await Cart.findOne({ user: req.user._id });
-    if (cart) {
-      cart.items = [];
-      await cart.save();
+    // Enforce pickup-first and shopkeeper-controlled delivery gate
+    if (fulfillmentType === 'delivery') {
+      if (!settings.deliveryConfig?.enabled || settings.deliveryConfig?.paused) {
+        return res.status(400).json({
+          message: 'Home delivery is currently disabled by the shopkeeper. Store pickup is available!'
+        });
+      }
+      const pincode = deliveryDetails?.address?.zipCode?.trim();
+      const allowedPins = settings.deliveryConfig.serviceablePincodes || [];
+      if (allowedPins.length > 0 && pincode && !allowedPins.includes(pincode)) {
+        return res.status(400).json({
+          message: `Delivery is not available for pincode ${pincode}. You can place a Store Pickup order.`
+        });
+      }
+      // Enforce delivery slot capacity
+      const slot = deliveryDetails?.slot || settings.deliveryConfig.slots?.[0];
+      const activeInSlot = await Order.countDocuments({
+        fulfillmentType: 'delivery',
+        'deliveryDetails.slot': slot,
+        fulfillmentStatus: { $nin: ['completed', 'delivered', 'cancelled'] }
+      });
+      if (activeInSlot >= (settings.deliveryConfig.maxOrdersPerSlot || 15)) {
+        return res.status(400).json({ message: `Delivery slot "${slot}" is full. Please choose another slot or Store Pickup.` });
+      }
+    } else if (fulfillmentType === 'pickup') {
+      const slot = pickupDetails?.slot || settings.pickupConfig?.slots?.[0];
+      const activePickupInSlot = await Order.countDocuments({
+        fulfillmentType: 'pickup',
+        'pickupDetails.slot': slot,
+        fulfillmentStatus: { $nin: ['completed', 'collected', 'cancelled'] }
+      });
+      if (activePickupInSlot >= (settings.pickupConfig?.maxOrdersPerSlot || 25)) {
+        return res.status(400).json({ message: `Pickup slot "${slot}" is currently full. Please select another slot.` });
+      }
     }
 
-    res.status(201).json(createdOrder);
+    // Build authoritative order items & pricing from MongoDB Products
+    const builtItems = [];
+    let itemsSubtotalPaise = 0;
+    let mrpSavingsPaise = 0;
+    let taxPaise = 0;
+
+    for (const reqItem of orderItems) {
+      const qty = Math.max(1, Math.round(Number(reqItem.quantity) || 1));
+      const product = await Product.findOne({
+        _id: reqItem.product || reqItem.productId,
+        isPublished: true,
+        isArchived: { $ne: true }
+      });
+      if (!product) {
+        return res.status(404).json({ message: 'One or more products are unavailable' });
+      }
+
+      let variant = null;
+      if (reqItem.variantId && product.variants?.length) {
+        variant = product.variants.id(reqItem.variantId) || product.variants.find((v) => v._id?.toString() === String(reqItem.variantId));
+      }
+      if (!variant && product.variants?.length) {
+        variant = product.variants[0];
+      }
+
+      const unitPricePaise = variant ? variant.sellingPricePaise : product.sellingPricePaise;
+      const mrpPaise = variant ? variant.mrpPaise : product.mrpPaise;
+      const baseUnitQtyPerItem = variant ? variant.baseUnitQty : (product.baseUnit === 'unit' ? 1 : 1000);
+      const totalBaseQty = baseUnitQtyPerItem * qty;
+      const lineGrossPaise = unitPricePaise * qty;
+
+      const taxCalc = calculateLineTax({
+        lineTotalPaise: lineGrossPaise,
+        taxRateBps: product.taxRateBps || 0,
+        taxInclusive: product.taxInclusive !== false
+      });
+
+      const costPerBaseUnit = (product.weightedAvgCostPaise || product.purchaseCostPaise || 0) / Math.max(1, product.costReferenceBaseQty || 1);
+      const costSnapshotPaise = Math.round(costPerBaseUnit * totalBaseQty);
+
+      itemsSubtotalPaise += taxCalc.grossPaise;
+      if (!product.taxInclusive) taxPaise += taxCalc.taxPaise;
+      if (mrpPaise > unitPricePaise) {
+        mrpSavingsPaise += (mrpPaise - unitPricePaise) * qty;
+      }
+
+      builtItems.push({
+        product: product._id,
+        variantId: variant?._id?.toString(),
+        variantLabel: variant?.label || 'Standard',
+        name: product.name,
+        image: product.image,
+        category: product.category,
+        subcategory: product.subcategory,
+        quantity: qty,
+        baseUnit: product.baseUnit,
+        baseUnitQtyPerItem,
+        totalBaseQty,
+        mrpPaise,
+        unitPricePaise,
+        lineSubtotalPaise: taxCalc.taxableValuePaise,
+        taxRateBps: product.taxRateBps || 0,
+        taxPaise: taxCalc.taxPaise,
+        lineTotalPaise: taxCalc.grossPaise,
+        costSnapshotPaise
+      });
+    }
+
+    if (fulfillmentType === 'delivery' && itemsSubtotalPaise < (settings.deliveryConfig?.minOrderPaise || 0)) {
+      return res.status(400).json({
+        message: `Minimum order value for home delivery is ₹${((settings.deliveryConfig.minOrderPaise || 0) / 100).toFixed(0)}`
+      });
+    }
+
+    // Validate coupon deterministically
+    let couponDiscountPaise = 0;
+    let appliedCouponCode = '';
+    if (couponCode) {
+      const coupon = await Coupon.findOne({ code: String(couponCode).trim().toUpperCase(), isActive: true });
+      if (!coupon) {
+        return res.status(400).json({ message: 'Invalid or expired coupon code' });
+      }
+      if (coupon.validUntil && coupon.validUntil < new Date()) {
+        return res.status(400).json({ message: 'Coupon has expired' });
+      }
+      if (coupon.usageLimit > 0 && coupon.usedCount >= coupon.usageLimit) {
+        return res.status(400).json({ message: 'Coupon usage limit reached' });
+      }
+      if (itemsSubtotalPaise < (coupon.minOrderPaise || 0)) {
+        return res.status(400).json({
+          message: `Minimum order of ₹${(coupon.minOrderPaise / 100).toFixed(0)} required for coupon ${coupon.code}`
+        });
+      }
+      couponDiscountPaise =
+        coupon.discountType === 'percent'
+          ? Math.round((itemsSubtotalPaise * coupon.value) / 100)
+          : coupon.value;
+      if (coupon.maxDiscountPaise > 0) {
+        couponDiscountPaise = Math.min(couponDiscountPaise, coupon.maxDiscountPaise);
+      }
+      couponDiscountPaise = Math.min(couponDiscountPaise, itemsSubtotalPaise);
+      appliedCouponCode = coupon.code;
+      await Coupon.findByIdAndUpdate(coupon._id, { $inc: { usedCount: 1 } });
+    }
+
+    // Loyalty points redemption
+    let loyaltyDiscountPaise = 0;
+    let pointsToDeduct = 0;
+    if (req.user && redeemLoyaltyPoints > 0 && settings.loyaltyConfig?.enabled) {
+      const freshUser = await User.findById(req.user._id);
+      const usablePoints = Math.min(Math.floor(Number(redeemLoyaltyPoints)), freshUser?.loyaltyPoints || 0);
+      if (usablePoints > 0) {
+        const valuePaise = usablePoints * (settings.loyaltyConfig.rupeesPerPoint || 1) * 100;
+        loyaltyDiscountPaise = Math.min(valuePaise, itemsSubtotalPaise - couponDiscountPaise);
+        pointsToDeduct = Math.floor(loyaltyDiscountPaise / ((settings.loyaltyConfig.rupeesPerPoint || 1) * 100));
+      }
+    }
+
+    const deliveryFeePaise =
+      fulfillmentType === 'delivery'
+        ? itemsSubtotalPaise >= (settings.deliveryConfig?.freeAbovePaise || 50000)
+          ? 0
+          : (settings.deliveryConfig?.feePaise || 3000)
+        : 0;
+
+    const totalPayablePaise = Math.max(
+      0,
+      itemsSubtotalPaise + taxPaise - couponDiscountPaise - loyaltyDiscountPaise + deliveryFeePaise
+    );
+
+    // Payment method rules
+    if (paymentMethod === 'cod' || paymentMethod === 'upi_on_delivery') {
+      if (fulfillmentType !== 'delivery') {
+        return res.status(400).json({ message: 'Cash/UPI on delivery is only for delivery orders. Use Pay at Shop for pickup.' });
+      }
+    }
+
+    if (paymentMethod === 'khata') {
+      if (!req.user) {
+        return res.status(403).json({ message: 'Login required for Digital Khata' });
+      }
+      const khataUser = await User.findById(req.user._id);
+      if (!khataUser?.khataApproved) {
+        return res.status(403).json({ message: 'Digital Khata is available only for shopkeeper-approved credit customers' });
+      }
+      if ((khataUser.khataBalancePaise || 0) + totalPayablePaise > (khataUser.khataCreditLimitPaise || 0)) {
+        return res.status(400).json({ message: 'Khata credit limit exceeded. Please clear previous dues or pay online.' });
+      }
+    }
+
+    // Atomically deduct shared inventory (throws 400 and rolls back if any item lacks stock)
+    await atomicDeductInventory(builtItems, {
+      movementType: 'sale_online',
+      referenceType: 'Order',
+      performedBy: req.user?._id || null
+    });
+
+    const pickupOtp = String(crypto.randomInt(100000, 999999));
+    const pickupQrToken = `KKQR-${crypto.randomBytes(6).toString('hex').toUpperCase()}`;
+    const deliveryOtp = String(crypto.randomInt(1000, 9999));
+
+    const orderDoc = new Order({
+      customer: req.user?._id || undefined,
+      guestContact: !req.user ? guestContact : undefined,
+      source,
+      fulfillmentType,
+      fulfillmentStatus: 'placed',
+      paymentStatus: paymentMethod === 'khata' ? 'khata_billed' : 'unpaid',
+      paymentMethod,
+      orderItems: builtItems,
+      pricing: {
+        itemsSubtotalPaise,
+        mrpSavingsPaise,
+        couponCode: appliedCouponCode,
+        couponDiscountPaise,
+        loyaltyPointsUsed: pointsToDeduct,
+        loyaltyDiscountPaise,
+        taxPaise,
+        deliveryFeePaise,
+        totalPayablePaise,
+        paidAmountPaise: 0,
+        refundedAmountPaise: 0
+      },
+      pickupDetails: fulfillmentType === 'pickup' ? {
+        slot: pickupDetails.slot || settings.pickupConfig?.slots?.[0] || 'Express (15-25 mins)',
+        scheduledDate: pickupDetails.scheduledDate || new Date().toISOString().slice(0, 10),
+        pickupOtpHash: crypto.createHash('sha256').update(pickupOtp).digest('hex'),
+        pickupOtpPlainForCustomer: pickupOtp,
+        pickupQrToken,
+        familyPickupName: pickupDetails.familyPickupName || '',
+        familyPickupPhone: pickupDetails.familyPickupPhone || ''
+      } : undefined,
+      deliveryDetails: fulfillmentType === 'delivery' ? {
+        address: deliveryDetails.address,
+        slot: deliveryDetails.slot || settings.deliveryConfig?.slots?.[0],
+        scheduledDate: deliveryDetails.scheduledDate || new Date().toISOString().slice(0, 10),
+        instructions: deliveryDetails.instructions || '',
+        deliveryOtpPlain: deliveryOtp
+      } : undefined,
+      stockDeducted: true,
+      idempotencyKey: idempotencyKey || undefined,
+      statusHistory: [{
+        status: 'placed',
+        note: fulfillmentType === 'pickup' ? 'Pickup order placed' : 'Delivery order placed',
+        changedBy: req.user?._id
+      }]
+    });
+
+    try {
+      await orderDoc.save();
+    } catch (saveErr) {
+      await restoreInventory(builtItems, { movementType: 'rollback', note: 'Order save failed' });
+      throw saveErr;
+    }
+
+    if (pointsToDeduct > 0 && req.user) {
+      await User.findByIdAndUpdate(req.user._id, { $inc: { loyaltyPoints: -pointsToDeduct } });
+    }
+
+    // Record Khata ledger entry atomically if paymentMethod === 'khata'
+    if (paymentMethod === 'khata' && req.user) {
+      const updatedUser = await User.findByIdAndUpdate(
+        req.user._id,
+        { $inc: { khataBalancePaise: totalPayablePaise } },
+        { new: true }
+      );
+      await KhataLedgerEntry.create({
+        accountType: 'customer',
+        customer: req.user._id,
+        entryType: 'credit_purchase',
+        amountPaise: totalPayablePaise,
+        direction: 'debit',
+        balanceAfterPaise: updatedUser.khataBalancePaise,
+        order: orderDoc._id,
+        note: `Online order ${orderDoc.orderNumber}`,
+        recordedBy: req.user._id
+      });
+    }
+
+    if (req.user) {
+      await Cart.findOneAndUpdate({ user: req.user._id }, { items: [], couponCode: '' });
+      await sendNotification({
+        recipientId: req.user._id,
+        recipientRole: 'customer',
+        eventType: 'order_placed',
+        title: `Order Placed (${orderDoc.orderNumber})`,
+        body: fulfillmentType === 'pickup'
+          ? `Your store pickup order is placed. Pickup OTP: ${pickupOtp}`
+          : `Your delivery order is placed for ${deliveryDetails.slot || 'upcoming slot'}.`,
+        dedupeKey: `order_placed:${orderDoc._id}`
+      });
+    }
+
+    await sendNotification({
+      recipientRole: 'shopkeeper',
+      eventType: 'new_order',
+      title: `New ${fulfillmentType === 'pickup' ? 'Pickup' : 'Delivery'} Order: ${orderDoc.orderNumber}`,
+      body: `₹${(totalPayablePaise / 100).toFixed(2)} • ${builtItems.length} item(s)`,
+      dedupeKey: `shop_new_order:${orderDoc._id}`,
+      metadata: { orderId: orderDoc._id, fulfillmentType }
+    });
+    emitRealtimeEvent('shopkeeper', 'order:new', {
+      orderId: orderDoc._id,
+      orderNumber: orderDoc.orderNumber,
+      fulfillmentType,
+      totalPayablePaise
+    });
+
+    res.status(201).json(Order.toCustomerDTO(orderDoc));
+  } catch (error) {
+    res.status(error.statusCode || 500).json({ message: error.message });
+  }
+};
+
+export const getMyOrders = async (req, res) => {
+  const orders = await Order.find({ customer: req.user._id }).sort({ createdAt: -1 });
+  res.json(orders.map((o) => Order.toCustomerDTO(o)));
+};
+
+export const getOrderById = async (req, res) => {
+  const order = await Order.findById(req.params.id);
+  if (!order) return res.status(404).json({ message: 'Order not found' });
+
+  // Strict IDOR protection
+  if (!order.customer || order.customer.toString() !== req.user._id.toString()) {
+    return res.status(403).json({ message: 'Access denied: cannot view another customer order' });
+  }
+  res.json(Order.toCustomerDTO(order));
+};
+
+export const cancelMyOrder = async (req, res) => {
+  try {
+    const order = await Order.findById(req.params.id);
+    if (!order) return res.status(404).json({ message: 'Order not found' });
+    if (!order.customer || order.customer.toString() !== req.user._id.toString()) {
+      return res.status(403).json({ message: 'Access denied' });
+    }
+    if (!['placed', 'confirmed', 'packing', 'ready_for_pickup'].includes(order.fulfillmentStatus)) {
+      return res.status(400).json({ message: `Cannot cancel order in status "${order.fulfillmentStatus}"` });
+    }
+
+    if (order.stockDeducted) {
+      await restoreInventory(order.orderItems, {
+        movementType: 'cancellation_restore',
+        referenceType: 'Order',
+        referenceId: order._id,
+        performedBy: req.user._id,
+        note: req.body.reason || 'Customer cancelled order'
+      });
+      order.stockDeducted = false;
+    }
+
+    order.fulfillmentStatus = 'cancelled';
+    order.cancellation = {
+      reason: req.body.reason || 'Cancelled by customer',
+      cancelledAt: new Date(),
+      cancelledBy: req.user._id
+    };
+    order.statusHistory.push({
+      status: 'cancelled',
+      note: order.cancellation.reason,
+      changedBy: req.user._id
+    });
+    await order.save();
+
+    if (order.paymentStatus === 'paid' && order.pricing.paidAmountPaise > 0) {
+      await processOrderRefund({
+        orderId: order._id,
+        amountPaise: order.pricing.paidAmountPaise,
+        reason: order.cancellation.reason,
+        actorId: req.user._id
+      });
+    } else if (order.paymentMethod === 'khata' && order.paymentStatus === 'khata_billed') {
+      const updatedUser = await User.findByIdAndUpdate(
+        order.customer,
+        { $inc: { khataBalancePaise: -order.pricing.totalPayablePaise } },
+        { new: true }
+      );
+      await KhataLedgerEntry.create({
+        accountType: 'customer',
+        customer: order.customer,
+        entryType: 'adjustment_credit',
+        amountPaise: order.pricing.totalPayablePaise,
+        direction: 'credit',
+        balanceAfterPaise: updatedUser.khataBalancePaise,
+        order: order._id,
+        note: `Order ${order.orderNumber} cancelled reversal`,
+        recordedBy: req.user._id
+      });
+    }
+
+    const fresh = await Order.findById(order._id);
+    res.json(Order.toCustomerDTO(fresh));
   } catch (error) {
     res.status(500).json({ message: error.message });
   }
 };
 
-// @desc    Get order by ID
-// @route   GET /api/orders/:id
-// @access  Private
-export const getOrderById = async (req, res) => {
+export const rescheduleMyPickup = async (req, res) => {
+  const order = await Order.findById(req.params.id);
+  if (!order) return res.status(404).json({ message: 'Order not found' });
+  if (!order.customer || order.customer.toString() !== req.user._id.toString()) {
+    return res.status(403).json({ message: 'Access denied' });
+  }
+  if (order.fulfillmentType !== 'pickup') {
+    return res.status(400).json({ message: 'Only pickup orders can be rescheduled here' });
+  }
+  order.pickupDetails.slot = req.body.slot || order.pickupDetails.slot;
+  order.pickupDetails.scheduledDate = req.body.scheduledDate || order.pickupDetails.scheduledDate;
+  order.statusHistory.push({ status: order.fulfillmentStatus, note: `Pickup rescheduled to ${order.pickupDetails.slot}` });
+  await order.save();
+  res.json(Order.toCustomerDTO(order));
+};
+
+export const getOrderInvoice = async (req, res) => {
+  const order = await Order.findById(req.params.id).populate('customer', 'name phone customerCode');
+  if (!order) return res.status(404).json({ message: 'Order not found' });
+  const isAdmin = req.authClaims?.adm;
+  if (!isAdmin && (!order.customer || order.customer._id.toString() !== req.user._id.toString())) {
+    return res.status(403).json({ message: 'Access denied' });
+  }
+  const settings = await StoreSettings.getSingleton();
+  res.json({
+    invoiceNumber: `INV-${order.orderNumber}`,
+    store: {
+      name: settings.storeName,
+      address: settings.address,
+      phone: settings.phone,
+      gstin: settings.gstin || 'UNREGISTERED'
+    },
+    customer: order.customer || order.guestContact,
+    order: Order.toCustomerDTO(order),
+    generatedAt: new Date().toISOString()
+  });
+};
+
+export const adminProposePartialFulfilment = async (req, res) => {
+  const { items = [], note = 'Some quantities unavailable' } = req.body;
+  const order = await Order.findById(req.params.id);
+  if (!order) return res.status(404).json({ message: 'Order not found' });
+
+  let adjustedItemsSubtotal = 0;
+  for (const item of order.orderItems) {
+    const mod = items.find((m) => String(m.orderItemId) === String(item._id));
+    const availQty = mod ? Math.max(0, Math.min(item.quantity, Number(mod.availableQty))) : item.quantity;
+    adjustedItemsSubtotal += item.unitPricePaise * availQty;
+  }
+  const adjustedTotalPaise = Math.max(
+    0,
+    adjustedItemsSubtotal +
+      (order.pricing.deliveryFeePaise || 0) -
+      (order.pricing.couponDiscountPaise || 0) -
+      (order.pricing.loyaltyDiscountPaise || 0)
+  );
+
+  order.partialFulfilmentProposal = {
+    status: 'pending_customer_approval',
+    proposedAt: new Date(),
+    note,
+    adjustedTotalPaise,
+    items: items.map((m) => ({ orderItemId: m.orderItemId, availableQty: Number(m.availableQty) }))
+  };
+  await order.save();
+
+  if (order.customer) {
+    await sendNotification({
+      recipientId: order.customer,
+      recipientRole: 'customer',
+      eventType: 'partial_fulfilment_proposed',
+      title: `Approval Needed for ${order.orderNumber}`,
+      body: `${note}. New payable total: ₹${(adjustedTotalPaise / 100).toFixed(2)}.`,
+      dedupeKey: `partial:${order._id}:${Date.now()}`
+    });
+  }
+  res.json(order);
+};
+
+export const customerRespondPartialFulfilment = async (req, res) => {
+  const { approve } = req.body;
+  const order = await Order.findById(req.params.id);
+  if (!order) return res.status(404).json({ message: 'Order not found' });
+  if (!order.customer || order.customer.toString() !== req.user._id.toString()) {
+    return res.status(403).json({ message: 'Access denied' });
+  }
+  if (order.partialFulfilmentProposal?.status !== 'pending_customer_approval') {
+    return res.status(400).json({ message: 'No pending partial fulfilment proposal' });
+  }
+
+  if (!approve) {
+    order.partialFulfilmentProposal.status = 'rejected';
+    await order.save();
+    // Reuse cancelMyOrder flow safely
+    req.body.reason = 'Customer declined partial fulfilment';
+    return cancelMyOrder(req, res);
+  }
+
+  // Restore unfulfilled item stock & adjust order total
+  const itemsToRestore = [];
+  for (const item of order.orderItems) {
+    const prop = order.partialFulfilmentProposal.items.find((m) => String(m.orderItemId) === String(item._id));
+    if (prop && prop.availableQty < item.quantity) {
+      const diffQty = item.quantity - prop.availableQty;
+      item.cancelledQty = diffQty;
+      itemsToRestore.push({
+        product: item.product,
+        totalBaseQty: item.baseUnitQtyPerItem * diffQty
+      });
+      item.quantity = prop.availableQty;
+      item.lineTotalPaise = item.unitPricePaise * prop.availableQty;
+      item.lineSubtotalPaise = item.lineTotalPaise;
+    }
+  }
+
+  if (itemsToRestore.length > 0) {
+    await restoreInventory(itemsToRestore, {
+      movementType: 'cancellation_restore',
+      referenceType: 'Order',
+      referenceId: order._id,
+      performedBy: req.user._id,
+      note: 'Partial fulfilment adjustment'
+    });
+  }
+
+  const prevTotal = order.pricing.totalPayablePaise;
+  const newTotal = order.partialFulfilmentProposal.adjustedTotalPaise;
+  order.pricing.totalPayablePaise = newTotal;
+  order.partialFulfilmentProposal.status = 'approved';
+  order.statusHistory.push({ status: order.fulfillmentStatus, note: 'Customer approved partial fulfilment', changedBy: req.user._id });
+  await order.save();
+
+  if (order.paymentStatus === 'paid' && order.pricing.paidAmountPaise > newTotal) {
+    await processOrderRefund({
+      orderId: order._id,
+      amountPaise: order.pricing.paidAmountPaise - newTotal,
+      reason: 'Partial fulfilment difference refund',
+      actorId: req.user._id
+    });
+  } else if (prevTotal > newTotal && order.paymentMethod === 'khata') {
+    const diff = prevTotal - newTotal;
+    const u = await User.findByIdAndUpdate(order.customer, { $inc: { khataBalancePaise: -diff } }, { new: true });
+    await KhataLedgerEntry.create({
+      accountType: 'customer',
+      customer: order.customer,
+      entryType: 'adjustment_credit',
+      amountPaise: diff,
+      direction: 'credit',
+      balanceAfterPaise: u.khataBalancePaise,
+      order: order._id,
+      note: `Partial fulfilment adjustment on ${order.orderNumber}`,
+      recordedBy: req.user._id
+    });
+  }
+
+  res.json(Order.toCustomerDTO(await Order.findById(order._id)));
+};
+
+// ─── SHOPKEEPER ADMIN ORDER MANAGEMENT ───────────────────────────────────────
+
+export const adminGetOrders = async (req, res) => {
+  const { fulfillmentType, fulfillmentStatus, paymentStatus } = req.query;
+  const query = {};
+  if (fulfillmentType) query.fulfillmentType = fulfillmentType;
+  if (fulfillmentStatus) query.fulfillmentStatus = fulfillmentStatus;
+  if (paymentStatus) query.paymentStatus = paymentStatus;
+
+  const orders = await Order.find(query)
+    .populate('customer', 'name phone email customerCode')
+    .populate('deliveryDetails.assignedPartner', 'name phone')
+    .sort({ createdAt: -1 })
+    .limit(200);
+  res.json(orders);
+};
+
+export const adminUpdateOrderStatus = async (req, res) => {
   try {
-    const order = await Order.findById(req.params.id).populate('user', 'name email');
+    const { fulfillmentStatus, bagNumber, note, assignedPartner } = req.body;
+    const order = await Order.findById(req.params.id);
+    if (!order) return res.status(404).json({ message: 'Order not found' });
 
-    if (!order) {
-      return res.status(404).json({ message: 'Order not found' });
+    if (fulfillmentStatus) {
+      if (!isValidFulfillmentTransition(order.fulfillmentType, order.fulfillmentStatus, fulfillmentStatus)) {
+        return res.status(400).json({
+          message: `Invalid state transition from "${order.fulfillmentStatus}" to "${fulfillmentStatus}"`
+        });
+      }
+      order.fulfillmentStatus = fulfillmentStatus;
+      order.statusHistory.push({
+        status: fulfillmentStatus,
+        note: note || `Updated to ${fulfillmentStatus}`,
+        changedBy: req.user._id
+      });
+
+      if (fulfillmentStatus === 'ready_for_pickup' && order.pickupDetails) {
+        order.pickupDetails.readyAt = new Date();
+        if (bagNumber) order.pickupDetails.bagNumber = bagNumber;
+        if (order.customer) {
+          await sendNotification({
+            recipientId: order.customer,
+            recipientRole: 'customer',
+            eventType: 'ready_for_pickup',
+            title: `आपका सामान तैयार है! (${order.orderNumber})`,
+            body: `Your order is packed and ready at Khushi Kirana${order.pickupDetails.bagNumber ? ` (Bag #${order.pickupDetails.bagNumber})` : ''}. Pickup OTP: ${order.pickupDetails.pickupOtpPlainForCustomer}`,
+            dedupeKey: `ready_pickup:${order._id}`
+          });
+        }
+      }
     }
 
-    // Check if logged in user is the owner or is admin
-    if (order.user._id.toString() !== req.user._id.toString() && req.user.role !== 'admin') {
-      return res.status(403).json({ message: 'Access denied, unauthorized order view' });
+    if (bagNumber && order.pickupDetails) {
+      order.pickupDetails.bagNumber = bagNumber;
     }
+    if (assignedPartner && order.deliveryDetails) {
+      order.deliveryDetails.assignedPartner = assignedPartner;
+    }
+
+    await order.save();
+    emitRealtimeEvent(`order:${order._id}`, 'order:status', {
+      orderId: order._id,
+      fulfillmentStatus: order.fulfillmentStatus,
+      paymentStatus: order.paymentStatus
+    });
+
+    await recordAudit({
+      actor: req.user,
+      action: 'order_status_updated',
+      entityType: 'Order',
+      entityId: order._id,
+      after: { fulfillmentStatus: order.fulfillmentStatus },
+      req
+    });
 
     res.json(order);
   } catch (error) {
@@ -85,254 +711,159 @@ export const getOrderById = async (req, res) => {
   }
 };
 
-// @desc    Get logged in user orders
-// @route   GET /api/orders/myorders
-// @access  Private
-export const getMyOrders = async (req, res) => {
-  try {
-    const orders = await Order.find({ user: req.user._id }).sort({ createdAt: -1 });
-    res.json(orders);
-  } catch (error) {
-    res.status(500).json({ message: error.message });
+export const adminTogglePackingItem = async (req, res) => {
+  const { itemId, packed } = req.body;
+  const order = await Order.findById(req.params.id);
+  if (!order) return res.status(404).json({ message: 'Order not found' });
+
+  const item = order.orderItems.id(itemId);
+  if (!item) return res.status(404).json({ message: 'Order item not found' });
+  item.packed = Boolean(packed);
+
+  if (order.fulfillmentStatus === 'placed' || order.fulfillmentStatus === 'confirmed') {
+    order.fulfillmentStatus = 'packing';
+    order.statusHistory.push({ status: 'packing', note: 'Packing started', changedBy: req.user._id });
   }
+  await order.save();
+  res.json(order);
 };
 
-// @desc    Get tracking details for an order
-// @route   GET /api/orders/:id/tracking
-// @access  Private
-export const getOrderTracking = async (req, res) => {
+export const adminVerifyPickupHandover = async (req, res) => {
   try {
-    const order = await Order.findById(req.params.id).select('status trackingId estimatedDelivery updatedAt createdAt');
-
-    if (!order) {
-      return res.status(404).json({ message: 'Order not found' });
+    const { otp, qrToken, markStorePaymentCollected = false, storePaymentMethod = 'cash' } = req.body;
+    const order = await Order.findById(req.params.id);
+    if (!order) return res.status(404).json({ message: 'Order not found' });
+    if (order.fulfillmentType !== 'pickup') {
+      return res.status(400).json({ message: 'Order is not a pickup order' });
     }
 
-    // Define standard steps for grocery order delivery
-    const steps = [
-      { name: 'Placed', description: 'Order received and confirmed', completed: false, date: null },
-      { name: 'Processing', description: 'Groceries are being packed', completed: false, date: null },
-      { name: 'Shipped', description: 'Order left the local store', completed: false, date: null },
-      { name: 'Out For Delivery', description: 'Rider is on the way to your address', completed: false, date: null },
-      { name: 'Delivered', description: 'Delivered to your doorstep', completed: false, date: null }
-    ];
+    let verified = false;
+    if (qrToken && order.pickupDetails?.pickupQrToken === qrToken.trim()) {
+      verified = true;
+    } else if (otp && order.pickupDetails?.pickupOtpHash) {
+      const hash = crypto.createHash('sha256').update(String(otp).trim()).digest('hex');
+      if (hash === order.pickupDetails.pickupOtpHash) verified = true;
+    }
 
-    // Determine current index based on status
-    const statusMap = {
-      'Placed': 0,
-      'Processing': 1,
-      'Shipped': 2,
-      'Out For Delivery': 3,
-      'Delivered': 4,
-      'Cancelled': -1
-    };
+    if (!verified) {
+      return res.status(400).json({ message: 'Invalid Pickup OTP or QR code' });
+    }
 
-    const currentIndex = statusMap[order.status];
+    if (order.paymentStatus === 'unpaid' || order.paymentStatus === 'pending') {
+      if (!markStorePaymentCollected) {
+        return res.status(400).json({ message: 'Payment is still pending. Collect cash/UPI at counter before handover.' });
+      }
+      order.paymentStatus = 'paid';
+      order.paymentMethod = storePaymentMethod === 'upi' ? 'upi' : 'pay_at_store';
+      order.paidAt = new Date();
+      order.pricing.paidAmountPaise = order.pricing.totalPayablePaise;
+    }
 
-    // Set timestamps and completed states
-    for (let i = 0; i <= currentIndex; i++) {
-      if (steps[i]) {
-        steps[i].completed = true;
-        // Mock timestamps based on order logs
-        if (i === 0) steps[i].date = order.createdAt;
-        else if (i === currentIndex) steps[i].date = order.updatedAt;
-        else {
-          // interpolate dates
-          const diff = order.updatedAt.getTime() - order.createdAt.getTime();
-          const stepTime = new Date(order.createdAt.getTime() + (diff * (i / currentIndex)));
-          steps[i].date = stepTime;
+    order.fulfillmentStatus = 'completed';
+    order.pickupDetails.collectedAt = new Date();
+    order.statusHistory.push({ status: 'completed', note: 'Verified pickup OTP/QR and handed over to customer', changedBy: req.user._id });
+    await order.save();
+
+    // Credit loyalty points upon completion
+    if (order.customer && !order.loyaltyCredited) {
+      const settings = await StoreSettings.getSingleton();
+      if (settings.loyaltyConfig?.enabled) {
+        const pts = Math.floor((order.pricing.totalPayablePaise / 10000) * (settings.loyaltyConfig.pointsPer100Rupees || 2));
+        if (pts > 0) {
+          await User.findByIdAndUpdate(order.customer, { $inc: { loyaltyPoints: pts } });
+          order.loyaltyCredited = true;
+          await order.save();
         }
       }
     }
 
-    res.json({
-      orderId: order._id,
-      trackingId: order.trackingId,
-      status: order.status,
-      estimatedDelivery: order.estimatedDelivery,
-      steps
-    });
-  } catch (error) {
-    res.status(500).json({ message: error.message });
-  }
-};
-
-// ADMIN ACTIONS BELOW
-
-// @desc    Get all orders
-// @route   GET /api/orders
-// @access  Private/Admin
-export const getOrders = async (req, res) => {
-  try {
-    const orders = await Order.find({}).populate('user', 'id name email').sort({ createdAt: -1 });
-    res.json(orders);
-  } catch (error) {
-    res.status(500).json({ message: error.message });
-  }
-};
-
-// @desc    Update order status
-// @route   PUT /api/orders/:id/status
-// @access  Private/Admin
-export const updateOrderStatus = async (req, res) => {
-  const { status } = req.body;
-
-  try {
-    const order = await Order.findById(req.params.id);
-
-    if (order) {
-      if (status) {
-        order.status = status;
-      }
-      
-      if (req.body.deliveryPartner !== undefined) {
-        order.deliveryPartner = req.body.deliveryPartner || null;
-        // When partner is assigned, order status automatically advances to Shipped if it was Placed or Processing
-        if (order.status === 'Placed' || order.status === 'Processing') {
-          order.status = 'Shipped';
-        }
-      }
-      
-      if (status === 'Delivered') {
-        order.isDelivered = true;
-        order.deliveredAt = Date.now();
-        // If payment method is COD, make sure delivering also marks it as paid
-        if (order.paymentMethod === 'COD') {
-          order.isPaid = true;
-          order.paidAt = Date.now();
-        }
-      }
-
-      const updatedOrder = await order.save();
-      res.json(updatedOrder);
-    } else {
-      res.status(404).json({ message: 'Order not found' });
-    }
-  } catch (error) {
-    res.status(500).json({ message: error.message });
-  }
-};
-
-// @desc    Get all available unassigned orders for delivery partners
-// @route   GET /api/orders/delivery/available
-// @access  Private/Delivery
-export const getAvailableOrders = async (req, res) => {
-  try {
-    // Orders that are Placed or Processing and have NO delivery partner assigned yet
-    const orders = await Order.find({
-      status: { $in: ['Placed', 'Processing', 'Shipped'] },
-      $or: [
-        { deliveryPartner: { $exists: false } },
-        { deliveryPartner: null }
-      ]
-    }).populate('user', 'name').sort({ createdAt: -1 });
-
-    res.json(orders);
-  } catch (error) {
-    res.status(500).json({ message: error.message });
-  }
-};
-
-// @desc    Get orders assigned to the logged-in delivery partner
-// @route   GET /api/orders/delivery/assigned
-// @access  Private/Delivery
-export const getAssignedOrders = async (req, res) => {
-  try {
-    const orders = await Order.find({
-      deliveryPartner: req.user._id
-    }).populate('user', 'name').sort({ createdAt: -1 });
-
-    res.json(orders);
-  } catch (error) {
-    res.status(500).json({ message: error.message });
-  }
-};
-
-// @desc    Self-assign an order to the logged-in delivery partner
-// @route   PUT /api/orders/:id/assign
-// @access  Private/Delivery
-export const assignOrder = async (req, res) => {
-  try {
-    const order = await Order.findById(req.params.id);
-
-    if (!order) {
-      return res.status(404).json({ message: 'Order not found' });
-    }
-
-    if (order.deliveryPartner) {
-      return res.status(400).json({ message: 'Order already assigned to another partner' });
-    }
-
-    order.deliveryPartner = req.user._id;
-    order.status = 'Shipped'; // update to Shipped upon partner pick up
-    order.deliveryPartnerEarning = 45; // flat ₹45 per successful delivery commission
-
-    const updatedOrder = await order.save();
-    res.json(updatedOrder);
-  } catch (error) {
-    res.status(500).json({ message: error.message });
-  }
-};
-
-// @desc    Update order delivery status by delivery partner
-// @route   PUT /api/orders/:id/delivery-status
-// @access  Private/Delivery
-export const updateDeliveryStatus = async (req, res) => {
-  const { status } = req.body; // should be 'Out For Delivery' or 'Delivered'
-
-  if (!['Out For Delivery', 'Delivered', 'Shipped'].includes(status)) {
-    return res.status(400).json({ message: 'Invalid status for delivery partner' });
-  }
-
-  try {
-    const order = await Order.findById(req.params.id);
-
-    if (!order) {
-      return res.status(404).json({ message: 'Order not found' });
-    }
-
-    if (order.deliveryPartner && order.deliveryPartner.toString() !== req.user._id.toString() && req.user.role !== 'admin') {
-      return res.status(403).json({ message: 'Not authorized, order assigned to someone else' });
-    }
-
-    order.status = status;
-
-    if (status === 'Delivered') {
-      order.isDelivered = true;
-      order.deliveredAt = Date.now();
-      
-      // If COD, mark as paid upon delivery
-      if (order.paymentMethod === 'COD') {
-        order.isPaid = true;
-        order.paidAt = Date.now();
-      }
-    }
-
-    const updatedOrder = await order.save();
-    res.json(updatedOrder);
-  } catch (error) {
-    res.status(500).json({ message: error.message });
-  }
-};
-
-// @desc    Get earnings summary for the delivery partner
-// @route   GET /api/orders/delivery/earnings
-// @access  Private/Delivery
-export const getDeliveryEarnings = async (req, res) => {
-  try {
-    const completedOrders = await Order.find({
-      deliveryPartner: req.user._id,
-      status: 'Delivered'
+    await recordAudit({
+      actor: req.user,
+      action: 'pickup_verified_completed',
+      entityType: 'Order',
+      entityId: order._id,
+      req
     });
 
-    const totalEarnings = completedOrders.reduce((sum, order) => sum + (order.deliveryPartnerEarning || 0), 0);
-
-    res.json({
-      completedDeliveriesCount: completedOrders.length,
-      totalEarnings,
-      commissionPerDelivery: 45
-    });
+    res.json(order);
   } catch (error) {
     res.status(500).json({ message: error.message });
   }
+};
+
+// ─── DELIVERY PARTNER MODULE (WORKS FOR EXISTING ORDERS EVEN IF DELIVERY DISABLED) ─
+
+export const getAvailableDeliveryOrders = async (_req, res) => {
+  const orders = await Order.find({
+    fulfillmentType: 'delivery',
+    fulfillmentStatus: { $in: ['placed', 'confirmed', 'packing'] },
+    'deliveryDetails.assignedPartner': { $exists: false }
+  })
+    .populate('customer', 'name phone')
+    .sort({ createdAt: -1 });
+  res.json(orders);
+};
+
+export const getAssignedDeliveryOrders = async (req, res) => {
+  const orders = await Order.find({
+    fulfillmentType: 'delivery',
+    'deliveryDetails.assignedPartner': req.user._id
+  })
+    .populate('customer', 'name phone')
+    .sort({ createdAt: -1 });
+  res.json(orders);
+};
+
+export const selfAssignDeliveryOrder = async (req, res) => {
+  const order = await Order.findOneAndUpdate(
+    {
+      _id: req.params.id,
+      fulfillmentType: 'delivery',
+      'deliveryDetails.assignedPartner': { $exists: false }
+    },
+    {
+      $set: {
+        'deliveryDetails.assignedPartner': req.user._id,
+        'deliveryDetails.partnerEarningPaise': 4500,
+        'deliveryDetails.dispatchedAt': new Date(),
+        fulfillmentStatus: 'out_for_delivery'
+      },
+      $push: {
+        statusHistory: { status: 'out_for_delivery', note: 'Assigned to delivery partner', changedBy: req.user._id }
+      }
+    },
+    { new: true }
+  );
+  if (!order) return res.status(400).json({ message: 'Order unavailable or already assigned' });
+  res.json(order);
+};
+
+export const updateDeliveryOrderStatus = async (req, res) => {
+  const { status, deliveryOtp, failedReason } = req.body;
+  const order = await Order.findById(req.params.id);
+  if (!order) return res.status(404).json({ message: 'Order not found' });
+  if (
+    order.deliveryDetails?.assignedPartner?.toString() !== req.user._id.toString() &&
+    !['owner', 'admin', 'staff'].includes(req.user.role)
+  ) {
+    return res.status(403).json({ message: 'Not assigned to this delivery order' });
+  }
+
+  if (status === 'delivered') {
+    if (order.deliveryDetails?.deliveryOtpPlain && deliveryOtp !== order.deliveryDetails.deliveryOtpPlain) {
+      return res.status(400).json({ message: 'Invalid delivery confirmation OTP' });
+    }
+    order.fulfillmentStatus = 'delivered';
+    order.deliveryDetails.deliveredAt = new Date();
+    if (order.paymentMethod === 'cod' || order.paymentMethod === 'upi_on_delivery') {
+      order.paymentStatus = 'paid';
+      order.paidAt = new Date();
+      order.pricing.paidAmountPaise = order.pricing.totalPayablePaise;
+    }
+  } else if (status === 'failed') {
+    order.deliveryDetails.failedReason = failedReason || 'Customer unavailable';
+  }
+  order.statusHistory.push({ status: order.fulfillmentStatus, note: failedReason || `Delivery ${status}`, changedBy: req.user._id });
+  await order.save();
+  res.json(order);
 };

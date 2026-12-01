@@ -1,0 +1,13 @@
+export const ALLOWED_CATEGORIES: string[];
+export const ALLOWED_SUBCATEGORIES: Record<string, string[]>;
+export const ALL_SUBCATEGORIES: string[];
+export const SUPPORTED_LANGUAGES: Array<{ code: string; label: string; englishName: string }>;
+export function getTranslations(lang?: string): Record<string, any>;
+export function t(lang: string, key: string): string;
+export function validateAllowedProduct(input: Record<string, any>): { valid: boolean; prohibited?: boolean; reason?: string; code?: string };
+export function expandSearchTerms(query: string): string[];
+export function toPaise(rupees: number): number;
+export function toRupees(paise: number): number;
+export function formatINR(paise: number, opts?: { showDecimals?: boolean }): string;
+export function toBaseUnitQuantity(qty: number, unit?: string): { baseUnit: 'g' | 'ml' | 'unit'; baseQty: number };
+export function isValidFulfillmentTransition(type: string, from: string, to: string): boolean;

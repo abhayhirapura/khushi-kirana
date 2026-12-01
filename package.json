@@ -1,18 +1,21 @@
 {
-  "name": "khusi-kirana",
-  "version": "1.0.0",
-  "description": "MERN Stack Grocery Platform - Khusi Kirana",
+  "name": "khushi-kirana",
+  "version": "2.0.0",
+  "description": "Khushi Kirana - Pickup-First Grocery E-Commerce & Automated Kirana Business Platform",
   "scripts": {
-    "install:all": "npm install --prefix backend && npm install --prefix frontend --legacy-peer-deps",
-    "build": "npm install --prefix backend && npm install --prefix frontend --legacy-peer-deps && npm run build --prefix frontend",
+    "install:all": "npm install --prefix backend && npm install --prefix frontend --legacy-peer-deps && npm install --prefix admin-web --legacy-peer-deps",
+    "build": "npm run build --prefix frontend && npm run build --prefix admin-web",
     "start": "node backend/src/server.js",
     "dev:backend": "npm run dev --prefix backend",
     "dev:frontend": "npm run dev --prefix frontend",
-    "dev": "npx concurrently \"npm run dev:backend\" \"npm run dev:frontend\"",
+    "dev:admin": "npm run dev --prefix admin-web",
+    "dev": "npx concurrently \"npm run dev:backend\" \"npm run dev:frontend\" \"npm run dev:admin\"",
+    "test": "npm test --prefix backend",
     "seed": "npm run data:import --prefix backend",
     "seed:destroy": "npm run data:destroy --prefix backend"
   },
   "devDependencies": {
-    "concurrently": "^8.2.2"
+    "concurrently": "^8.2.2",
+    "playwright": "^1.65.1"
   }
 }

@@ -1,17 +1,19 @@
 import mongoose from 'mongoose';
-import { VALID_CATEGORIES } from './Product.js';
+import { ALLOWED_CATEGORIES } from '@khushi/shared';
 
 const categorySchema = new mongoose.Schema({
   name: {
     type: String,
     required: true,
     unique: true,
-    enum: VALID_CATEGORIES
+    enum: ALLOWED_CATEGORIES
   },
-  image: {
-    type: String,
-    required: true
-  }
+  nameHi: { type: String, required: true },
+  nameGu: { type: String, required: true },
+  nameHinglish: { type: String, required: true },
+  subcategories: [{ type: String }],
+  image: { type: String, required: true },
+  sortOrder: { type: Number, default: 0 }
 }, {
   timestamps: true
 });
