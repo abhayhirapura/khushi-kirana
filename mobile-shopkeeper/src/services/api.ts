@@ -9,7 +9,7 @@ export const API_URL =
   process.env.EXPO_PUBLIC_API_URL ||
   extra.lanApiBaseUrl ||
   extra.apiBaseUrl ||
-  (isDevRuntime ? 'http://10.0.2.2:5001/api/v1' : 'https://api.khushikirana.in/api/v1');
+  (isDevRuntime ? 'http://10.0.2.2:5001/api/v1' : 'https://khushi-kirana-api.onrender.com/api/v1');
 
 export const getApiOrigin = () => API_URL.replace(/\/api(\/v1)?\/?$/, '');
 

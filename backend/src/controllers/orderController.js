@@ -76,7 +76,7 @@ export const getPublicStoreConfig = async (_req, res) => {
       serviceablePincodes: settings.deliveryConfig?.serviceablePincodes || [],
       slots: settings.deliveryConfig?.slots || []
     },
-    apkDownloadUrl: settings.apkDownloadUrl || (customerApkExists ? '/downloads/khushi-kirana-customer.apk' : '')
+    apkDownloadUrl: config.apkDownloadUrl || settings.apkDownloadUrl || (customerApkExists ? '/downloads/khushi-kirana-customer.apk' : '')
   });
 };
 
