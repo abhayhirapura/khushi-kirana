@@ -2,6 +2,7 @@ services:
   - type: web
     name: khushi-kirana-api
     env: node
+    branch: dev/production-upgrade
     plan: free
     region: singapore
     buildCommand: npm install --prefix packages/shared && npm install --prefix backend

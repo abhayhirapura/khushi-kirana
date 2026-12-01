@@ -13,6 +13,9 @@ import { openApiSpec } from './config/openapi.js';
 import { securityHeaders, noSqlSanitizer, apiRateLimiter } from './middleware/securityMiddleware.js';
 import { setSocketIO, registerSseClient } from './services/notificationService.js';
 import { scheduleAutomatedBackups } from './services/backupService.js';
+import StoreSettings from './models/StoreSettings.js';
+import Category from './models/Category.js';
+import { SEED_CATEGORIES } from './seeds/kiranaCatalogData.js';
 
 import authRoutes from './routes/authRoutes.js';
 import productRoutes from './routes/productRoutes.js';
@@ -183,6 +186,49 @@ if (isDirectExecution) {
     }
   }
   await connectDB();
+  try {
+    const store = await StoreSettings.getSingleton();
+    if (!store.address?.pincode) {
+      store.storeName = 'Khushi Kirana';
+      store.storeNameHi = 'खुशी किराना';
+      store.ownerName = store.ownerName || 'Anil Singh (Annu Heerapura)';
+      store.ownerNameHi = store.ownerNameHi || 'अनिल सिंह (अन्नू हीरापुरा)';
+      store.phone = store.phone || '+91 9329341756';
+      store.whatsappNumber = store.whatsappNumber || '+91 9329341756';
+      store.customerSupportPhone = store.customerSupportPhone || '+91 9329341756';
+      store.address = {
+        street: 'Bhikampura Road, Opposite SBI Bank, Lahar',
+        villageOrTown: 'Lahar',
+        city: 'Lahar',
+        district: 'Bhind',
+        state: 'Madhya Pradesh',
+        pincode: '477445',
+        country: 'India',
+        landmark: 'Opposite State Bank of India',
+        addressHi: 'भीकमपुरा रोड, भारतीय स्टेट बैंक के सामने, लहार, जिला भिंड, मध्य प्रदेश – 477445',
+        googleMapsUrl: ''
+      };
+      store.openingHours = { openTime: '07:00', closeTime: '21:30', weeklyHoliday: '', weeklyOffDay: '' };
+      store.pickupConfig = {
+        ...(store.pickupConfig?.toObject?.() ?? store.pickupConfig ?? {}),
+        enabled: true,
+        expressMinutes: 20,
+        instructions: 'भीकमपुरा रोड, भारतीय स्टेट बैंक के सामने, लहार — दुकान पर अपना Pickup OTP या QR कोड दिखाएं।'
+      };
+      store.deliveryConfig = {
+        ...(store.deliveryConfig?.toObject?.() ?? store.deliveryConfig ?? {}),
+        enabled: false,
+        paused: false,
+        serviceablePincodes: ['477445']
+      };
+      await store.save();
+    }
+    if ((await Category.countDocuments()) === 0) {
+      await Category.insertMany(SEED_CATEGORIES);
+    }
+  } catch (bootErr) {
+    console.error('[STORE_INIT_WARN]', bootErr.message);
+  }
   const app = createApp();
   const server = http.createServer(app);
 
