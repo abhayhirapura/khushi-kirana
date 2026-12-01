@@ -29,7 +29,7 @@ export const formatApiError = (err: any, fallback = 'Request failed'): string =>
 
 const ShopkeeperAPI = axios.create({
   baseURL: API_URL,
-  timeout: 12000,
+  timeout: 65000,
   headers: { 'Content-Type': 'application/json' }
 });
 
