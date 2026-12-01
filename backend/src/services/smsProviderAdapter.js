@@ -7,25 +7,37 @@ import { config } from '../config/env.js';
  */
 export function getSmsProviderStatus() {
   const provider = (process.env.OTP_PROVIDER || 'dev').toLowerCase();
+  const smsDisabled = provider === 'disabled' || provider === 'off' || provider === 'none';
   const msg91Configured = provider === 'msg91' && Boolean(process.env.MSG91_AUTH_KEY && process.env.MSG91_TEMPLATE_ID);
   const twilioConfigured =
     provider === 'twilio' &&
     Boolean(process.env.TWILIO_ACCOUNT_SID && process.env.TWILIO_AUTH_TOKEN && process.env.TWILIO_FROM_NUMBER);
+  const externalSmsActive = !smsDisabled && (msg91Configured || twilioConfigured);
 
   return {
     provider,
-    externalSmsActive: msg91Configured || twilioConfigured,
+    smsDisabled,
+    externalSmsActive,
     whatsappCloudConfigured: Boolean(process.env.WHATSAPP_CLOUD_TOKEN && process.env.WHATSAPP_PHONE_NUMBER_ID),
-    productionSafe: config.nodeEnv !== 'production' || msg91Configured || twilioConfigured
+    productionSafe: config.nodeEnv !== 'production' || externalSmsActive || smsDisabled
   };
+}
+
+export function isOtpLoginAllowed() {
+  const status = getSmsProviderStatus();
+  if (status.smsDisabled) return false;
+  if (config.nodeEnv === 'production') {
+    return Boolean(status.externalSmsActive);
+  }
+  return true;
 }
 
 export async function dispatchOtpSms({ phone, otp, expiresMinutes = 5 }) {
   const status = getSmsProviderStatus();
 
-  if (config.nodeEnv === 'production' && !status.externalSmsActive) {
+  if (!isOtpLoginAllowed()) {
     throw Object.assign(
-      new Error('SMS OTP provider is not configured for production. Configure MSG91 or Twilio credentials.'),
+      new Error('SMS OTP login is disabled. Use secure password login or configure MSG91/Twilio credentials.'),
       { statusCode: 503 }
     );
   }

@@ -28,7 +28,7 @@ services:
       - key: AI_PROVIDER
         value: deterministic
       - key: OTP_PROVIDER
-        value: dev
+        value: disabled
       - key: CLOUDINARY_URL
         sync: false
       - key: BACKUP_ENCRYPTION_KEY

@@ -4,7 +4,7 @@ import generateToken from '../utils/generateToken.js';
 import { config } from '../config/env.js';
 import { generateBase32Secret, verifyTotpCode } from '../utils/totp.js';
 import { recordAudit } from '../services/auditService.js';
-import { dispatchOtpSms, getSmsProviderStatus } from '../services/smsProviderAdapter.js';
+import { dispatchOtpSms, getSmsProviderStatus, isOtpLoginAllowed } from '../services/smsProviderAdapter.js';
 
 function sanitizeCustomerUser(user, token = null) {
   const obj = {
@@ -47,6 +47,10 @@ export const registerCustomer = async (req, res) => {
     let referrer = null;
     if (referralCode) {
       referrer = await User.findOne({ referralCode: referralCode.toUpperCase() });
+    }
+
+    if (!isOtpLoginAllowed() && (!password || String(password).length < 6)) {
+      return res.status(400).json({ message: 'Password (minimum 6 characters) is required when SMS OTP is disabled' });
     }
 
     // Security: public registration ALWAYS assigns 'customer' role (never admin)
@@ -115,6 +119,12 @@ export const loginCustomer = async (req, res) => {
 
 export const requestMobileOtp = async (req, res) => {
   try {
+    if (!isOtpLoginAllowed()) {
+      return res.status(503).json({
+        message: 'SMS OTP login is disabled. Please sign in or create an account with your mobile number and password.'
+      });
+    }
+
     const { phone, name } = req.body;
     const cleanedPhone = String(phone || '').replace(/\D/g, '').slice(-10);
     if (cleanedPhone.length !== 10) {
@@ -159,6 +169,12 @@ export const requestMobileOtp = async (req, res) => {
 
 export const verifyMobileOtp = async (req, res) => {
   try {
+    if (!isOtpLoginAllowed()) {
+      return res.status(503).json({
+        message: 'SMS OTP verification is disabled. Please use mobile number and password login.'
+      });
+    }
+
     const { phone, otp, name } = req.body;
     const cleanedPhone = String(phone || '').replace(/\D/g, '').slice(-10);
     const user = await User.findOne({ phone: cleanedPhone });
@@ -660,7 +676,7 @@ export const confirmAdminPasswordRecovery = async (req, res) => {
       verifiedMethod = 'bootstrap_secret';
     } else if (user.twoFactorEnabled && user.twoFactorSecret && totpCode && verifyTotpCode(user.twoFactorSecret, totpCode)) {
       verifiedMethod = 'totp_2fa';
-    } else if (otp && user.otpHash && user.otpExpiresAt && user.otpExpiresAt >= new Date()) {
+    } else if (isOtpLoginAllowed() && otp && user.otpHash && user.otpExpiresAt && user.otpExpiresAt >= new Date()) {
       const hash = crypto.createHash('sha256').update(String(otp).trim()).digest('hex');
       if (hash === user.otpHash) {
         verifiedMethod = 'otp';

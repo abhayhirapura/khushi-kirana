@@ -1,4 +1,5 @@
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
+import crypto from 'crypto';
 import request from 'supertest';
 import mongoose from 'mongoose';
 import sharp from 'sharp';
@@ -15,6 +16,7 @@ process.env.ADMIN_BOOTSTRAP_SECRET = 'phase6_bootstrap_secret';
 const { createApp } = await import('../src/server.js');
 const { parseCloudinaryUrl, processAndStoreProductImage } = await import('../src/services/mediaService.js');
 const { config } = await import('../src/config/env.js');
+const { default: User } = await import('../src/models/User.js');
 
 const TEST_DB_URI = 'mongodb://127.0.0.1:27017/khushi_phase6_qa';
 const app = createApp();
@@ -128,6 +130,89 @@ describe('Phase 6 Production Security, Privacy, Media Persistence & Guardrail Ve
       expect(allowed.headers['access-control-allow-origin']).toBe(config.customerOrigins[0]);
     } finally {
       config.nodeEnv = prevEnv;
+    }
+  });
+
+  it('4. Blocks OTP_PROVIDER=dev and disabled SMS OTPs in production while keeping password auth working', async () => {
+    const prevEnv = config.nodeEnv;
+    const prevOtpProvider = process.env.OTP_PROVIDER;
+    try {
+      config.nodeEnv = 'production';
+
+      // Create an owner account with password & manual otpHash to ensure OTP cannot be redeemed
+      const ownerRes = await request(app)
+        .post('/api/v1/admin/auth/bootstrap-owner')
+        .set('Origin', config.adminOrigins[0])
+        .set('x-admin-bootstrap-secret', 'phase6_bootstrap_secret')
+        .send({ name: 'Prod Owner', email: 'prodowner@khushi.test', phone: '9826333333', password: 'OwnerProd#2026' });
+      expect(ownerRes.status).toBe(201);
+
+      const knownOtp = '123456';
+      await User.findByIdAndUpdate(ownerRes.body._id, {
+        otpHash: crypto.createHash('sha256').update(knownOtp).digest('hex'),
+        otpExpiresAt: new Date(Date.now() + 10 * 60 * 1000),
+        otpAttempts: 0
+      });
+
+      for (const mode of ['dev', 'disabled']) {
+        process.env.OTP_PROVIDER = mode;
+
+        const reqRes = await request(app)
+          .post('/api/v1/auth/otp/request')
+          .set('Origin', config.customerOrigins[0])
+          .send({ phone: '9826444444', name: 'Blocked OTP User' });
+        expect(reqRes.status).toBe(503);
+        expect(reqRes.body.testOtp).toBeUndefined();
+        expect(reqRes.body.devOtp).toBeUndefined();
+        expect(await User.findOne({ phone: '9826444444' })).toBeNull();
+
+        const verRes = await request(app)
+          .post('/api/v1/auth/otp/verify')
+          .set('Origin', config.customerOrigins[0])
+          .send({ phone: '9826333333', otp: knownOtp });
+        expect(verRes.status).toBe(503);
+        expect(verRes.body.token).toBeUndefined();
+
+        const recReqRes = await request(app)
+          .post('/api/v1/admin/auth/recovery/request')
+          .set('Origin', config.adminOrigins[0])
+          .send({ email: 'prodowner@khushi.test' });
+        expect(recReqRes.status).toBe(200);
+        expect(recReqRes.body.testOtp).toBeUndefined();
+        expect(recReqRes.body.devOtp).toBeUndefined();
+
+        const recConfirmRes = await request(app)
+          .post('/api/v1/admin/auth/recovery/confirm')
+          .set('Origin', config.adminOrigins[0])
+          .send({ email: 'prodowner@khushi.test', otp: knownOtp, newPassword: 'HijackedPassword#1' });
+        expect(recConfirmRes.status).toBe(401);
+      }
+
+      // Password registration without password fails when SMS OTP is disabled
+      const noPassReg = await request(app)
+        .post('/api/v1/auth/register')
+        .set('Origin', config.customerOrigins[0])
+        .send({ name: 'No Pass User', phone: '9826555555' });
+      expect(noPassReg.status).toBe(400);
+
+      // Secure password registration and password login work cleanly
+      const passReg = await request(app)
+        .post('/api/v1/auth/register')
+        .set('Origin', config.customerOrigins[0])
+        .send({ name: 'Prod Buyer', phone: '9826555555', password: 'BuyerPass#2026' });
+      expect(passReg.status).toBe(201);
+      expect(passReg.body.token).toBeTruthy();
+
+      const passLogin = await request(app)
+        .post('/api/v1/auth/login')
+        .set('Origin', config.customerOrigins[0])
+        .send({ phone: '9826555555', password: 'BuyerPass#2026' });
+      expect(passLogin.status).toBe(200);
+      expect(passLogin.body.token).toBeTruthy();
+    } finally {
+      config.nodeEnv = prevEnv;
+      if (prevOtpProvider === undefined) delete process.env.OTP_PROVIDER;
+      else process.env.OTP_PROVIDER = prevOtpProvider;
     }
   });
 });

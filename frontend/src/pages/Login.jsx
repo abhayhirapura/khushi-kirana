@@ -80,26 +80,32 @@ const Login = () => {
           <p className="text-sm font-semibold text-slate-500 mt-1">{strings.loginWithMobile}</p>
         </div>
 
-        <div className="grid grid-cols-2 gap-2 bg-emerald-50 dark:bg-slate-800 p-1 rounded-xl">
-          <button
-            type="button"
-            onClick={() => { setMode('otp'); setUserPickedMode(true); }}
-            className={`min-h-[44px] rounded-lg font-bold text-sm flex items-center justify-center gap-1.5 ${
-              mode === 'otp' ? 'bg-emerald-600 text-white shadow' : 'text-slate-600'
-            }`}
-          >
-            <Smartphone className="w-4 h-4" /> Mobile OTP
-          </button>
-          <button
-            type="button"
-            onClick={() => { setMode('password'); setUserPickedMode(true); }}
-            className={`min-h-[44px] rounded-lg font-bold text-sm flex items-center justify-center gap-1.5 ${
-              mode === 'password' ? 'bg-emerald-600 text-white shadow' : 'text-slate-600'
-            }`}
-          >
-            <KeyRound className="w-4 h-4" /> Password
-          </button>
-        </div>
+        {storeConfig?.authCapabilities?.otpSmsEnabled ? (
+          <div className="grid grid-cols-2 gap-2 bg-emerald-50 dark:bg-slate-800 p-1 rounded-xl">
+            <button
+              type="button"
+              onClick={() => { setMode('otp'); setUserPickedMode(true); }}
+              className={`min-h-[44px] rounded-lg font-bold text-sm flex items-center justify-center gap-1.5 ${
+                mode === 'otp' ? 'bg-emerald-600 text-white shadow' : 'text-slate-600'
+              }`}
+            >
+              <Smartphone className="w-4 h-4" /> Mobile OTP
+            </button>
+            <button
+              type="button"
+              onClick={() => { setMode('password'); setUserPickedMode(true); }}
+              className={`min-h-[44px] rounded-lg font-bold text-sm flex items-center justify-center gap-1.5 ${
+                mode === 'password' ? 'bg-emerald-600 text-white shadow' : 'text-slate-600'
+              }`}
+            >
+              <KeyRound className="w-4 h-4" /> Password
+            </button>
+          </div>
+        ) : (
+          <div className="rounded-xl bg-emerald-50 dark:bg-slate-800 px-4 py-2.5 text-center text-xs font-bold text-emerald-800 dark:text-emerald-300">
+            Secure Mobile & Password Sign-In
+          </div>
+        )}
 
         {error && (
           <div className="p-3 rounded-xl bg-red-50 text-red-700 border border-red-200 text-sm font-bold">
