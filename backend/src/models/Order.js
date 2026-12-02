@@ -53,6 +53,7 @@ const orderSchema = new mongoose.Schema({
     merchantUpiId: { type: String, default: '' },
     merchantPayeeName: { type: String, default: '' },
     upiUri: { type: String, default: '' },
+    qrCodeDataUrl: { type: String, default: '' },
     submittedRef: { type: String, default: '' },
     verifiedUtr: { type: String, default: '' },
     verificationStatus: {
@@ -249,7 +250,9 @@ orderSchema.statics.toCustomerDTO = function (doc) {
       merchantUpiId: obj.directUpiDetails.merchantUpiId,
       merchantPayeeName: obj.directUpiDetails.merchantPayeeName,
       upiUri: obj.directUpiDetails.upiUri,
+      qrCodeDataUrl: obj.directUpiDetails.qrCodeDataUrl,
       submittedRef: obj.directUpiDetails.submittedRef,
+      verifiedUtr: obj.directUpiDetails.verifiedUtr,
       verificationStatus: obj.directUpiDetails.verificationStatus,
       confirmedAt: obj.directUpiDetails.confirmedAt,
       rejectionReason: obj.directUpiDetails.rejectionReason

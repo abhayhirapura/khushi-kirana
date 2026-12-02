@@ -272,19 +272,47 @@ const OrderTracking = () => {
               </div>
             )}
 
+            {order.paymentStatus === 'paid' && (order.directUpiDetails?.verifiedUtr || order.directUpiDetails?.confirmedAt) && (
+              <div className="p-3 rounded-xl bg-emerald-100/80 border border-emerald-200 text-xs text-emerald-900 space-y-1">
+                <p className="font-black">Official Payment Receipt Confirmed</p>
+                {order.directUpiDetails?.verifiedUtr && (
+                  <p>Verified UTR / Ref: <span className="font-mono font-bold">{order.directUpiDetails.verifiedUtr}</span></p>
+                )}
+                {order.directUpiDetails?.confirmedAt && (
+                  <p className="text-[11px] text-emerald-800">
+                    Verified on {new Date(order.directUpiDetails.confirmedAt).toLocaleString()} • ₹{((order.pricing?.totalPayablePaise || 0) / 100).toFixed(2)}
+                  </p>
+                )}
+              </div>
+            )}
             {order.paymentStatus !== 'paid' && (
-              <div className="flex flex-wrap items-center gap-3">
-                {order.directUpiDetails?.upiUri && (
-                  <a
-                    href={order.directUpiDetails.upiUri}
-                    className="min-h-[42px] px-4 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-black text-xs inline-flex items-center gap-1.5"
-                  >
-                    <QrCode className="w-4 h-4" /> Pay ₹{((order.pricing?.totalPayablePaise || 0) / 100).toFixed(2)} via UPI App
-                  </a>
+              <div className="flex flex-wrap items-start gap-4">
+                {(order.directUpiDetails?.qrCodeDataUrl || storeConfig?.paymentSettings?.merchantQrImageUrl) && (
+                  <div className="p-2.5 rounded-2xl border border-emerald-200 bg-white text-center space-y-1">
+                    <img
+                      src={order.directUpiDetails?.qrCodeDataUrl || storeConfig.paymentSettings.merchantQrImageUrl}
+                      alt={`Dynamic UPI QR for ${order.orderNumber}`}
+                      className="w-36 h-36 rounded-lg object-contain mx-auto"
+                    />
+                    <p className="text-[10px] font-bold text-slate-700">
+                      ₹{((order.pricing?.totalPayablePaise || 0) / 100).toFixed(2)} • Ref {order.orderNumber}
+                    </p>
+                    <p className="text-[10px] text-slate-500">Scan with GPay, PhonePe, Paytm, BHIM</p>
+                  </div>
                 )}
-                {storeConfig?.paymentSettings?.merchantQrImageUrl && (
-                  <img src={storeConfig.paymentSettings.merchantQrImageUrl} alt="Shop UPI QR" className="w-20 h-20 rounded-xl border bg-white object-contain" />
-                )}
+                <div className="flex flex-col gap-2">
+                  {order.directUpiDetails?.upiUri && (
+                    <a
+                      href={order.directUpiDetails.upiUri}
+                      className="min-h-[42px] px-4 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-black text-xs inline-flex items-center gap-1.5"
+                    >
+                      <QrCode className="w-4 h-4" /> Pay ₹{((order.pricing?.totalPayablePaise || 0) / 100).toFixed(2)} via UPI App
+                    </a>
+                  )}
+                  <p className="text-[11px] text-slate-600 max-w-xs">
+                    Supports Google Pay, PhonePe, Paytm, BHIM & all UPI apps. Status stays <strong>Pending Verification</strong> until the shopkeeper confirms receipt.
+                  </p>
+                </div>
                 <form
                   onSubmit={async (e) => {
                     e.preventDefault();

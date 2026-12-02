@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { View, Text, FlatList, TouchableOpacity, TextInput, StyleSheet, Alert, ScrollView, Linking } from 'react-native';
+import { View, Text, FlatList, TouchableOpacity, TextInput, StyleSheet, Alert, ScrollView, Linking, Image } from 'react-native';
 import {
   BUSINESS_CONTACT,
   buildTelUrl,
@@ -20,6 +20,8 @@ export default function CartCheckoutScreen({ navigation }: any) {
   const [addrDraft, setAddrDraft] = useState<AddressDraft>({ ...EMPTY_MOBILE_ADDRESS });
   const [placedOrder, setPlacedOrder] = useState<any>(null);
   const [submitting, setSubmitting] = useState(false);
+  const [utrRef, setUtrRef] = useState('');
+  const [submittingUtr, setSubmittingUtr] = useState(false);
 
   const isVerifiedAccount = Boolean(user && (user.contactVerified || user.isEmailVerified || user.isPhoneVerified));
   const deliveryEnabled = Boolean(storeConfig?.deliveryConfig?.enabled);
@@ -185,19 +187,67 @@ export default function CartCheckoutScreen({ navigation }: any) {
           </View>
         )}
         {placedOrder.paymentMethod === 'upi_direct' && placedOrder.directUpiDetails?.upiUri && (
-          <View style={{ backgroundColor: '#fffbeb', padding: 12, borderRadius: 12, borderWidth: 1, borderColor: '#fcd34d', marginBottom: 12, gap: 6 }}>
-            <Text style={{ fontWeight: '900', color: '#92400e', fontSize: 12 }}>DIRECT MERCHANT UPI (PENDING VERIFICATION)</Text>
+          <View style={{ backgroundColor: '#fffbeb', padding: 12, borderRadius: 12, borderWidth: 1, borderColor: '#fcd34d', marginBottom: 12, gap: 8 }}>
+            <Text style={{ fontWeight: '900', color: '#92400e', fontSize: 12 }}>
+              DIRECT MERCHANT UPI ({placedOrder.paymentStatus === 'paid' ? 'VERIFIED & PAID' : placedOrder.directUpiDetails?.verificationStatus === 'submitted' ? 'PENDING VERIFICATION' : 'AWAITING PAYMENT'})
+            </Text>
             <Text style={{ fontSize: 12, color: '#334155' }}>
               Payee: {placedOrder.directUpiDetails.merchantPayeeName} ({placedOrder.directUpiDetails.merchantUpiId})
             </Text>
+            {(placedOrder.directUpiDetails?.qrCodeDataUrl || storeConfig?.paymentSettings?.merchantQrImageUrl) ? (
+              <View style={{ alignItems: 'center', backgroundColor: '#fff', padding: 10, borderRadius: 10, borderWidth: 1, borderColor: '#e2e8f0' }}>
+                <Image
+                  source={{ uri: placedOrder.directUpiDetails.qrCodeDataUrl || storeConfig.paymentSettings.merchantQrImageUrl }}
+                  style={{ width: 170, height: 170 }}
+                  resizeMode="contain"
+                />
+                <Text style={{ fontSize: 11, fontWeight: '700', color: '#334155', marginTop: 4 }}>
+                  ₹{((placedOrder.pricing?.totalPayablePaise || 0) / 100).toFixed(2)} • Ref {placedOrder.orderNumber}
+                </Text>
+                <Text style={{ fontSize: 10, color: '#64748b' }}>Scan via GPay, PhonePe, Paytm, BHIM</Text>
+              </View>
+            ) : null}
             <TouchableOpacity
               onPress={() => Linking.openURL(placedOrder.directUpiDetails.upiUri)}
-              style={[styles.primaryBtn, { marginTop: 4 }]}
+              style={[styles.primaryBtn, { marginTop: 2 }]}
             >
               <Text style={styles.primaryBtnText}>
-                Open UPI App to Pay ₹{((placedOrder.pricing?.totalPayablePaise || 0) / 100).toFixed(2)}
+                Open GPay / PhonePe / Paytm (₹{((placedOrder.pricing?.totalPayablePaise || 0) / 100).toFixed(2)})
               </Text>
             </TouchableOpacity>
+            {placedOrder.paymentStatus !== 'paid' && (
+              <View style={{ flexDirection: 'row', gap: 8, alignItems: 'center' }}>
+                <TextInput
+                  placeholder={placedOrder.directUpiDetails?.submittedRef ? `Submitted: ${placedOrder.directUpiDetails.submittedRef}` : 'Enter 12-digit UTR / Ref'}
+                  value={utrRef}
+                  onChangeText={setUtrRef}
+                  style={{ flex: 1, borderWidth: 1, borderColor: '#cbd5e1', borderRadius: 8, paddingHorizontal: 10, minHeight: 40, backgroundColor: '#fff', fontSize: 12 }}
+                />
+                <TouchableOpacity
+                  disabled={submittingUtr}
+                  onPress={async () => {
+                    if (utrRef.trim().length < 6) {
+                      Alert.alert('Invalid UTR', 'Enter a valid 6+ character UPI Ref / UTR number.');
+                      return;
+                    }
+                    setSubmittingUtr(true);
+                    try {
+                      const res = await MobileAPI.post(`/orders/${placedOrder._id}/upi-reference`, { utrRef: utrRef.trim() });
+                      setPlacedOrder(res.data?.order || placedOrder);
+                      setUtrRef('');
+                      Alert.alert('Submitted', 'UTR saved. Shopkeeper will confirm after verifying bank receipt.');
+                    } catch (err: any) {
+                      Alert.alert('UTR Error', formatApiError(err, 'Could not submit UTR'));
+                    } finally {
+                      setSubmittingUtr(false);
+                    }
+                  }}
+                  style={{ backgroundColor: '#0f172a', paddingHorizontal: 12, minHeight: 40, borderRadius: 8, justifyContent: 'center' }}
+                >
+                  <Text style={{ color: '#fff', fontWeight: '800', fontSize: 12 }}>{submittingUtr ? '...' : 'Submit UTR'}</Text>
+                </TouchableOpacity>
+              </View>
+            )}
           </View>
         )}
         <View style={{ gap: 10 }}>
@@ -341,7 +391,7 @@ export default function CartCheckoutScreen({ navigation }: any) {
                 </Text>
               </TouchableOpacity>
             ) : null}
-            {user && (
+            {user && storeConfig?.paymentSettings?.razorpayEnabled && (
               <TouchableOpacity
                 onPress={() => setPaymentMethod('razorpay')}
                 style={[styles.modeBtn, paymentMethod === 'razorpay' && styles.modeBtnActive]}

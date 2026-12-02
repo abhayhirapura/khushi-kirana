@@ -126,19 +126,36 @@ export function AccountingAndPricingPanel({ report, priceHistory, adminUser, onR
   const [expCat, setExpCat] = useState('Electricity');
   const [expAmt, setExpAmt] = useState('');
   const [closingData, setClosingData] = useState(null);
+  const [reconciliationData, setReconciliationData] = useState(null);
   const [actualCash, setActualCash] = useState('');
   const [closingNotes, setClosingNotes] = useState('');
   const [closingMsg, setClosingMsg] = useState('');
 
   const loadDailyClosing = async () => {
     try {
-      const { data } = await AdminAPI.get('/admin/accounting/daily-closing');
+      const [closingRes, recRes] = await Promise.all([
+        AdminAPI.get('/admin/accounting/daily-closing'),
+        AdminAPI.get('/admin/payments/reconciliation').catch(() => ({ data: null }))
+      ]);
+      const data = closingRes.data;
       setClosingData(data);
+      if (recRes?.data) {
+        setReconciliationData(recRes.data);
+      }
       if (actualCash === '' && data?.breakdown?.expectedDrawerCashPaise !== undefined) {
         setActualCash((data.breakdown.expectedDrawerCashPaise / 100).toFixed(0));
       }
     } catch (err) {
       setClosingMsg(err.response?.data?.message || 'Unable to load daily closing');
+    }
+  };
+
+  const loadPaymentReconciliation = async () => {
+    try {
+      const { data } = await AdminAPI.get('/admin/payments/reconciliation');
+      setReconciliationData(data);
+    } catch (err) {
+      setClosingMsg(err.response?.data?.message || 'Unable to load payment reconciliation');
     }
   };
 
@@ -281,6 +298,59 @@ export function AccountingAndPricingPanel({ report, priceHistory, adminUser, onR
                 Close &amp; Audit Day
               </button>
             </form>
+          </div>
+        )}
+      </div>
+
+      <div className="bg-white p-5 rounded-3xl border space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h3 className="font-black text-base">Payment History &amp; UPI Reconciliation</h3>
+            <p className="text-xs text-slate-500">Auditable ledger of Direct Merchant UPI confirmations (with bank UTR) and cash settlements.</p>
+          </div>
+          <button type="button" onClick={loadPaymentReconciliation} className="min-h-[40px] px-4 rounded-xl bg-slate-900 text-white font-black text-xs">
+            {reconciliationData ? 'Refresh Payment Ledger' : 'Load Payment History'}
+          </button>
+        </div>
+
+        {reconciliationData && (
+          <div className="space-y-3">
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs">
+              <div className="p-3 rounded-xl bg-emerald-50 border border-emerald-200"><div className="text-emerald-800 font-bold">Total Captured</div><div className="text-base font-black text-emerald-900">₹{((reconciliationData.summary?.totalCapturedPaise || 0) / 100).toFixed(2)}</div></div>
+              <div className="p-3 rounded-xl bg-rose-50 border border-rose-200"><div className="text-rose-800 font-bold">Refunded</div><div className="text-base font-black text-rose-900">₹{((reconciliationData.summary?.totalRefundedPaise || 0) / 100).toFixed(2)}</div></div>
+              <div className="p-3 rounded-xl bg-slate-50 border"><div className="text-slate-600 font-bold">Net Settled</div><div className="text-base font-black text-slate-900">₹{((reconciliationData.summary?.netSettledOrPendingPaise || 0) / 100).toFixed(2)}</div></div>
+              <div className="p-3 rounded-xl bg-amber-50 border border-amber-200"><div className="text-amber-800 font-bold">Failed</div><div className="text-base font-black text-amber-900">{reconciliationData.summary?.failedCount || 0}</div></div>
+            </div>
+            <div className="overflow-x-auto max-h-64 overflow-y-auto border rounded-2xl">
+              <table className="w-full text-xs text-left">
+                <thead className="bg-slate-50 text-slate-600 font-bold sticky top-0">
+                  <tr>
+                    <th className="p-2.5">Order #</th>
+                    <th className="p-2.5">Method</th>
+                    <th className="p-2.5">UTR / Payment Ref</th>
+                    <th className="p-2.5">Amount</th>
+                    <th className="p-2.5">Status</th>
+                    <th className="p-2.5">Date</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y">
+                  {(reconciliationData.transactions || []).length === 0 ? (
+                    <tr><td colSpan={6} className="p-3 text-center text-slate-500">No payment transactions recorded yet.</td></tr>
+                  ) : (
+                    reconciliationData.transactions.map((t) => (
+                      <tr key={t._id} className="hover:bg-slate-50">
+                        <td className="p-2.5 font-bold">{t.order?.orderNumber || '-'}</td>
+                        <td className="p-2.5 uppercase font-mono">{t.gateway}</td>
+                        <td className="p-2.5 font-mono">{t.gatewayPaymentId || '-'}</td>
+                        <td className="p-2.5 font-black">₹{((t.amountPaise || 0) / 100).toFixed(2)}</td>
+                        <td className="p-2.5 font-bold text-emerald-700">{t.status}</td>
+                        <td className="p-2.5 text-slate-500">{new Date(t.createdAt).toLocaleString()}</td>
+                      </tr>
+                    ))
+                  )}
+                </tbody>
+              </table>
+            </div>
           </div>
         )}
       </div>

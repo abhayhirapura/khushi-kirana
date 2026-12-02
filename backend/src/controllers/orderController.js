@@ -2,6 +2,7 @@ import crypto from 'crypto';
 import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
+import QRCode from 'qrcode';
 import {
   calculateLineTax,
   isValidFulfillmentTransition,
@@ -467,6 +468,12 @@ export const createOrder = async (req, res) => {
       }
     }
 
+    if (paymentMethod === 'razorpay' && !settings.paymentSettings?.razorpayEnabled) {
+      return res.status(400).json({
+        message: 'Razorpay online payments are currently disabled. Please pay via Direct Merchant UPI or Cash.'
+      });
+    }
+
     if (paymentMethod === 'upi_direct') {
       if (!settings.paymentSettings?.directUpiEnabled || !String(settings.paymentSettings?.merchantUpiId || '').trim()) {
         return res.status(400).json({ message: 'Direct Merchant UPI is not configured or enabled by shopkeeper yet.' });
@@ -537,10 +544,12 @@ export const createOrder = async (req, res) => {
       const am = (totalPayablePaise / 100).toFixed(2);
       const tn = `Khushi Kirana ${generatedOrderNumber}`;
       const upiUri = `upi://pay?pa=${encodeURIComponent(pa)}&pn=${encodeURIComponent(pn)}&am=${encodeURIComponent(am)}&cu=INR&tr=${encodeURIComponent(generatedOrderNumber)}&tn=${encodeURIComponent(tn)}`;
+      const qrCodeDataUrl = await QRCode.toDataURL(upiUri, { width: 280, margin: 2 }).catch(() => '');
       directUpiDetails = {
         merchantUpiId: pa,
         merchantPayeeName: pn,
         upiUri,
+        qrCodeDataUrl,
         verificationStatus: 'awaiting_payment'
       };
     }
@@ -1249,8 +1258,28 @@ export const submitCustomerUpiReference = async (req, res) => {
     if (order.paymentMethod !== 'upi_direct') {
       return res.status(400).json({ message: 'Order does not use Direct Merchant UPI payment' });
     }
+    if (order.fulfillmentStatus === 'cancelled') {
+      return res.status(400).json({ message: 'Cannot submit UPI reference for a cancelled order' });
+    }
     if (order.paymentStatus === 'paid') {
       return res.status(400).json({ message: 'Payment is already verified as paid' });
+    }
+
+    // Prevent duplicate UTR submission across other orders and verified payment ledger
+    const [dupOrderRef, dupTxRef] = await Promise.all([
+      Order.findOne({
+        _id: { $ne: order._id },
+        $or: [
+          { 'directUpiDetails.verifiedUtr': ref },
+          { 'directUpiDetails.submittedRef': ref }
+        ]
+      }).lean(),
+      PaymentTransaction.findOne({ gateway: 'upi_direct', gatewayPaymentId: ref, order: { $ne: order._id } }).lean()
+    ]);
+    if (dupOrderRef || dupTxRef) {
+      return res.status(409).json({
+        message: `Duplicate UTR ${ref}: this transaction reference is already used by another order.`
+      });
     }
 
     // Customer reference submission MUST NEVER mark payment as paid automatically

@@ -217,6 +217,8 @@ describe('Khushi Kirana Full E2E Acceptance Suite', () => {
   });
 
   it('16-24 & 11 & 15. Loose inventory deduction, pickup order, Razorpay verify, packing, OTP verification, IDOR protection, historical price immutability', async () => {
+    // Temporarily enable preserved Razorpay gateway for legacy gateway verification tests
+    await StoreSettings.updateMany({}, { $set: { 'paymentSettings.razorpayEnabled': true } });
     // Customer places pickup order for 2 × 250g (= 500g) Kali Much Rice
     const orderRes = await request(app)
       .post('/api/orders')
@@ -435,6 +437,7 @@ describe('Khushi Kirana Full E2E Acceptance Suite', () => {
       .set('Content-Type', 'application/json')
       .send(payloadStr);
     expect(wh2.body.duplicate).toBe(true);
+    await StoreSettings.updateMany({}, { $set: { 'paymentSettings.razorpayEnabled': false } });
   });
 
   it('32-34. POS billing updates online inventory; Digital Khata enforces approval & append-only ledger', async () => {

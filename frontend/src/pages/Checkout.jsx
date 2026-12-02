@@ -563,11 +563,13 @@ const Checkout = () => {
               </label>
             )}
 
-            <label className={`flex items-center gap-3 p-4 rounded-2xl border-2 cursor-pointer min-h-[60px] ${paymentMethod === 'razorpay' ? 'border-emerald-600 bg-emerald-50/70' : 'border-slate-200'}`}>
-              <input type="radio" name="pay" checked={paymentMethod === 'razorpay'} onChange={() => setPaymentMethod('razorpay')} className="w-5 h-5 accent-emerald-600" />
-              <CreditCard className="w-5 h-5 text-emerald-600" />
-              <span className="font-bold text-sm">{strings.payOnline}</span>
-            </label>
+            {storeConfig?.paymentSettings?.razorpayEnabled && (
+              <label className={`flex items-center gap-3 p-4 rounded-2xl border-2 cursor-pointer min-h-[60px] ${paymentMethod === 'razorpay' ? 'border-emerald-600 bg-emerald-50/70' : 'border-slate-200'}`}>
+                <input type="radio" name="pay" checked={paymentMethod === 'razorpay'} onChange={() => setPaymentMethod('razorpay')} className="w-5 h-5 accent-emerald-600" />
+                <CreditCard className="w-5 h-5 text-emerald-600" />
+                <span className="font-bold text-sm">{strings.payOnline}</span>
+              </label>
+            )}
 
             {fulfillmentType === 'pickup' && (
               <label className={`flex items-center gap-3 p-4 rounded-2xl border-2 cursor-pointer min-h-[60px] ${paymentMethod === 'pay_at_store' ? 'border-emerald-600 bg-emerald-50/70' : 'border-slate-200'}`}>

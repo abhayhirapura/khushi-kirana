@@ -445,5 +445,128 @@ describe('Khushi Kirana — 18 Commercial Acceptance Scenarios', () => {
     const readyCheck = await request(app).get('/api/v1/admin/business-readiness').set('Authorization', `Bearer ${freshOwnerToken}`);
     expect(readyCheck.status).toBe(200);
     expect(readyCheck.body.inventoryMode).toBe('demo_preview');
+    ownerToken = freshOwnerToken;
+  });
+
+  it('S19: Direct Merchant UPI dynamic QR, hidden Razorpay enforcement, duplicate UTR check, reject/confirm, reconciliation & owner-only UPI config', async () => {
+    // Ensure clean order quota state for S19 customer tests
+    await Order.updateMany({ customer: customerId, paymentStatus: { $in: ['unpaid', 'pending'] } }, { paymentStatus: 'paid', fulfillmentStatus: 'completed' });
+
+    // 1. Default store-config keeps Razorpay disabled & hidden
+    const pubCfg = await request(app).get('/api/v1/orders/store-config');
+    expect(pubCfg.status).toBe(200);
+    expect(pubCfg.body.paymentSettings.razorpayEnabled).toBe(false);
+
+    // 2. Cashier cannot view/update Merchant UPI ID; only Owner can
+    const cashierCfg = await request(app)
+      .put('/api/v1/admin/payment-settings')
+      .set('Authorization', `Bearer ${cashierToken}`)
+      .send({ directUpiEnabled: true, merchantUpiId: 'fake@ybl' });
+    expect(cashierCfg.status).toBe(403);
+
+    const ownerUpiSave = await request(app)
+      .put('/api/v1/admin/payment-settings')
+      .set('Authorization', `Bearer ${ownerToken}`)
+      .send({ directUpiEnabled: true, merchantUpiId: 'khushilands@okicici', merchantPayeeName: 'Khushi Kirana Store' });
+    expect(ownerUpiSave.status).toBe(200);
+    expect(ownerUpiSave.body.paymentSettings.merchantUpiId).toBe('khushilands@okicici');
+    expect(ownerUpiSave.body.paymentSettings.razorpayEnabled).toBe(false);
+
+    // 3. Direct Razorpay order & gateway calls must be blocked while razorpayEnabled is false
+    const blockedRzOrder = await request(app)
+      .post('/api/v1/orders')
+      .set('Authorization', `Bearer ${customerToken}`)
+      .send({ fulfillmentType: 'pickup', paymentMethod: 'razorpay', idempotencyKey: 's19-rz-block', orderItems: [{ product: productA._id, quantity: 4 }] });
+    expect(blockedRzOrder.status).toBe(400);
+
+    // 4. Create Cash on Pickup + Direct UPI order -> dynamic QR data URL & upi://pay URI returned; paymentStatus stays pending
+    const cashPickup = await request(app)
+      .post('/api/v1/orders')
+      .set('Authorization', `Bearer ${customerToken}`)
+      .send({ fulfillmentType: 'pickup', paymentMethod: 'pay_at_store', idempotencyKey: 's19-cash-1', orderItems: [{ product: productA._id, quantity: 2 }] });
+    expect(cashPickup.status).toBe(201);
+    expect(cashPickup.body.paymentStatus).toBe('unpaid');
+
+    const upiOrd1 = await request(app)
+      .post('/api/v1/orders')
+      .set('Authorization', `Bearer ${customerToken}`)
+      .send({ fulfillmentType: 'pickup', paymentMethod: 'upi_direct', idempotencyKey: 's19-upi-1', orderItems: [{ product: productA._id, quantity: 3 }] });
+    expect(upiOrd1.status).toBe(201);
+    expect(upiOrd1.body.paymentStatus).toBe('pending');
+    expect(upiOrd1.body.directUpiDetails.upiUri).toContain('upi://pay?');
+    expect(upiOrd1.body.directUpiDetails.upiUri).toContain(`tr=${upiOrd1.body.orderNumber}`);
+    expect(upiOrd1.body.directUpiDetails.qrCodeDataUrl).toMatch(/^data:image\/png;base64,/);
+
+    const blockedRzGw = await request(app)
+      .post('/api/v1/payments/razorpay/order')
+      .set('Authorization', `Bearer ${customerToken}`)
+      .send({ orderId: upiOrd1.body._id });
+    expect(blockedRzGw.status).toBe(403);
+
+    // 5. Customer submits UTR -> stays pending; duplicate UTR blocked on 2nd order (409)
+    const utrSubmit = await request(app)
+      .post(`/api/v1/orders/${upiOrd1.body._id}/upi-reference`)
+      .set('Authorization', `Bearer ${customerToken}`)
+      .send({ utrRef: '412345678901' });
+    expect(utrSubmit.status).toBe(200);
+    expect(utrSubmit.body.order.paymentStatus).toBe('pending');
+    expect(utrSubmit.body.order.directUpiDetails.verificationStatus).toBe('submitted');
+
+    // Complete cashPickup before creating 3rd active unpaid order (MAX_ACTIVE_UNPAID_ORDERS=2)
+    await Order.findByIdAndUpdate(cashPickup.body._id, { paymentStatus: 'paid', fulfillmentStatus: 'completed' });
+
+    const upiOrd2 = await request(app)
+      .post('/api/v1/orders')
+      .set('Authorization', `Bearer ${customerToken}`)
+      .send({ fulfillmentType: 'pickup', paymentMethod: 'upi_direct', idempotencyKey: 's19-upi-2', orderItems: [{ product: productB._id, quantity: 2 }] });
+    expect(upiOrd2.status).toBe(201);
+
+    const dupCustUtr = await request(app)
+      .post(`/api/v1/orders/${upiOrd2.body._id}/upi-reference`)
+      .set('Authorization', `Bearer ${customerToken}`)
+      .send({ utrRef: '412345678901' });
+    expect(dupCustUtr.status).toBe(409);
+
+    // 6. Shopkeeper rejects false payment on upiOrd2 -> stays pending & rejected, then confirms upiOrd1 with receipt
+    const rejRes = await request(app)
+      .post(`/api/v1/admin/orders/${upiOrd2.body._id}/confirm-upi`)
+      .set('Authorization', `Bearer ${ownerToken}`)
+      .send({ action: 'reject', rejectionReason: 'Not received in bank app' });
+    expect(rejRes.status).toBe(200);
+    expect(rejRes.body.paymentStatus).toBe('pending');
+    expect(rejRes.body.directUpiDetails.verificationStatus).toBe('rejected');
+
+    const confRes = await request(app)
+      .post(`/api/v1/admin/orders/${upiOrd1.body._id}/confirm-upi`)
+      .set('Authorization', `Bearer ${ownerToken}`)
+      .send({ action: 'confirm', verifiedUtr: '412345678901' });
+    expect(confRes.status).toBe(200);
+    expect(confRes.body.paymentStatus).toBe('paid');
+    expect(confRes.body.directUpiDetails.verifiedUtr).toBe('412345678901');
+
+    // Duplicate UTR blocked even on shopkeeper confirm (fraudulent confirmation guard)
+    const dupAdminConfirm = await request(app)
+      .post(`/api/v1/admin/orders/${upiOrd2.body._id}/confirm-upi`)
+      .set('Authorization', `Bearer ${ownerToken}`)
+      .send({ action: 'confirm', verifiedUtr: '412345678901' });
+    expect(dupAdminConfirm.status).toBe(409);
+
+    // Cancel upiOrd2 and ensure UTR submission on cancelled order is rejected (400)
+    await request(app)
+      .post(`/api/v1/orders/${upiOrd2.body._id}/cancel`)
+      .set('Authorization', `Bearer ${customerToken}`)
+      .send({ reason: 'Test cancel' });
+    const cancelledUtr = await request(app)
+      .post(`/api/v1/orders/${upiOrd2.body._id}/upi-reference`)
+      .set('Authorization', `Bearer ${customerToken}`)
+      .send({ utrRef: '999999999999' });
+    expect(cancelledUtr.status).toBe(400);
+
+    // 7. Payment Reconciliation ledger reflects confirmed Direct UPI transaction
+    const recRes = await request(app)
+      .get('/api/v1/admin/payments/reconciliation')
+      .set('Authorization', `Bearer ${ownerToken}`);
+    expect(recRes.status).toBe(200);
+    expect(recRes.body.transactions.some((t) => t.gateway === 'upi_direct' && t.gatewayPaymentId === '412345678901')).toBe(true);
   });
 });

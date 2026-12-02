@@ -7,6 +7,7 @@ import {
   processOrderRefund
 } from '../services/paymentService.js';
 import { PaymentTransaction, Refund } from '../models/Payment.js';
+import StoreSettings from '../models/StoreSettings.js';
 import { restoreInventory } from '../services/inventoryService.js';
 import { recordAudit } from '../services/auditService.js';
 
@@ -16,6 +17,12 @@ export const getPaymentConfig = async (_req, res) => {
 
 export const createRazorpayOrder = async (req, res) => {
   try {
+    const settings = await StoreSettings.getSingleton();
+    if (!settings.paymentSettings?.razorpayEnabled) {
+      return res.status(403).json({
+        message: 'Razorpay online payments are currently disabled. Please pay via Direct Merchant UPI or Cash.'
+      });
+    }
     const { orderId, idempotencyKey } = req.body;
     if (!orderId) {
       return res.status(400).json({ message: 'orderId is required' });

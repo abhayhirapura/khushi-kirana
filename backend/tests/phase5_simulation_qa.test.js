@@ -212,6 +212,9 @@ describe('Phase 5 Real-World Kirana Readiness, Business Simulation & Recovery QA
     expect(priced.product.weightedAvgCostPaise).toBe(11000);
     expect(priced.product.sellingPricePaise).toBe(13200);
 
+    // Temporarily enable preserved Razorpay gateway only for legacy gateway verification block
+    await StoreSettings.updateMany({}, { $set: { 'paymentSettings.razorpayEnabled': true } });
+
     // Wholesale order: customer 1 buys 5 kg of Verified Sharbati Wheat (wholesale ₹35 instead of ₹38) for pickup
     const wheat = await Product.findOne({ name: 'Verified Sharbati Wheat' });
     const pickupOrderRes = await request(app)
@@ -249,6 +252,7 @@ describe('Phase 5 Real-World Kirana Readiness, Business Simulation & Recovery QA
       .set('Authorization', `Bearer ${ownerToken}`)
       .send({ amountPaise: 2500, reason: 'Weight adjustment' });
     expect(refRes.status).toBe(200);
+    await StoreSettings.updateMany({}, { $set: { 'paymentSettings.razorpayEnabled': false } });
 
     // Delivery order with COD for customer 2 + cancellation -> stock restores
     const delOrderRes = await request(app)

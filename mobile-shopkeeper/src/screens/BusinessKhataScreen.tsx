@@ -237,6 +237,17 @@ export default function BusinessKhataScreen({ onLogout }: { onLogout: () => void
         <Text style={styles.bold}>Today Sales: ₹{((stats?.cards?.todaySalesPaise || 0) / 100).toFixed(0)}</Text>
         <Text style={styles.sub}>Pending Pickups: {stats?.cards?.pendingPickupCount || 0}</Text>
         <Text style={styles.sub}>Khata Outstanding: ₹{((stats?.cards?.totalKhataOutstandingPaise || 0) / 100).toFixed(0)}</Text>
+        {closing?.breakdown ? (
+          <View style={{ marginTop: 6, paddingTop: 6, borderTopWidth: 1, borderTopColor: '#e2e8f0', gap: 2 }}>
+            <Text style={[styles.sub, { color: '#047857', fontWeight: '700' }]}>
+              Confirmed UPI: ₹{((((closing.breakdown.directUpiPaidPaise || 0) + (closing.breakdown.counterUpiPaise || 0))) / 100).toFixed(0)}
+              {' • '}Pending UPI: ₹{((closing.breakdown.directUpiPendingPaise || 0) / 100).toFixed(0)}
+            </Text>
+            <Text style={styles.sub}>
+              Cash Sales: ₹{((closing.breakdown.cashPaise || 0) / 100).toFixed(0)} • Expected Drawer: ₹{((closing.breakdown.expectedDrawerCashPaise || 0) / 100).toFixed(0)}
+            </Text>
+          </View>
+        ) : null}
       </View>
 
       {report ? (

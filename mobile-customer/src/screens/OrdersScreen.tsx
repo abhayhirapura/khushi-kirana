@@ -9,7 +9,8 @@ import {
   ActivityIndicator,
   RefreshControl,
   Alert,
-  TextInput
+  TextInput,
+  Image
 } from 'react-native';
 import { useFocusEffect } from '@react-navigation/native';
 import { BUSINESS_CONTACT, buildTelUrl, buildWhatsAppUrl, buildStoreMapsUrl } from '@khushi/shared';
@@ -157,17 +158,42 @@ export default function OrdersScreen({ navigation }: any) {
                   <Text style={styles.otp}>Pickup OTP: {item.pickupDetails.pickupOtp}</Text>
                 </View>
               )}
+              {item.paymentMethod === 'upi_direct' && item.paymentStatus === 'paid' && (
+                <View style={{ backgroundColor: '#ecfdf5', padding: 10, borderRadius: 10, borderWidth: 1, borderColor: '#6ee7b7', marginVertical: 6 }}>
+                  <Text style={{ fontWeight: '900', fontSize: 12, color: '#065f46' }}>
+                    Direct UPI Receipt Confirmed
+                  </Text>
+                  {item.directUpiDetails?.verifiedUtr ? (
+                    <Text style={{ fontSize: 11, color: '#047857', marginTop: 2 }}>
+                      Verified UTR: {item.directUpiDetails.verifiedUtr}
+                    </Text>
+                  ) : null}
+                </View>
+              )}
               {item.paymentMethod === 'upi_direct' && item.paymentStatus !== 'paid' && item.fulfillmentStatus !== 'cancelled' && (
                 <View style={{ backgroundColor: '#fffbeb', padding: 10, borderRadius: 10, borderWidth: 1, borderColor: '#fcd34d', marginVertical: 6, gap: 6 }}>
                   <Text style={{ fontWeight: '900', fontSize: 12, color: '#92400e' }}>
-                    Direct UPI ({item.directUpiDetails?.verificationStatus === 'submitted' ? 'Pending Shopkeeper Verification' : 'Awaiting Payment'})
+                    Direct UPI ({item.directUpiDetails?.verificationStatus === 'submitted' ? 'Pending Shopkeeper Verification' : item.directUpiDetails?.verificationStatus === 'rejected' ? 'Rejected - Verify & Resubmit UTR' : 'Awaiting Payment'})
                   </Text>
+                  {(item.directUpiDetails?.qrCodeDataUrl || storeConfig?.paymentSettings?.merchantQrImageUrl) ? (
+                    <View style={{ alignItems: 'center', backgroundColor: '#fff', padding: 8, borderRadius: 8, borderWidth: 1, borderColor: '#e2e8f0' }}>
+                      <Image
+                        source={{ uri: item.directUpiDetails.qrCodeDataUrl || storeConfig.paymentSettings.merchantQrImageUrl }}
+                        style={{ width: 150, height: 150 }}
+                        resizeMode="contain"
+                      />
+                      <Text style={{ fontSize: 11, fontWeight: '700', color: '#334155', marginTop: 4 }}>
+                        ₹{((item.pricing?.totalPayablePaise || 0) / 100).toFixed(2)} • Ref {item.orderNumber}
+                      </Text>
+                      <Text style={{ fontSize: 10, color: '#64748b' }}>GPay / PhonePe / Paytm / BHIM</Text>
+                    </View>
+                  ) : null}
                   {item.directUpiDetails?.upiUri ? (
                     <TouchableOpacity
                       onPress={() => Linking.openURL(item.directUpiDetails.upiUri)}
                       style={[styles.refreshBtn, { backgroundColor: '#15803d', alignSelf: 'flex-start' }]}
                     >
-                      <Text style={[styles.refreshText, { fontSize: 12 }]}>Pay via UPI App</Text>
+                      <Text style={[styles.refreshText, { fontSize: 12 }]}>Pay via GPay / PhonePe / Paytm</Text>
                     </TouchableOpacity>
                   ) : null}
                   <View style={{ flexDirection: 'row', gap: 6, alignItems: 'center' }}>

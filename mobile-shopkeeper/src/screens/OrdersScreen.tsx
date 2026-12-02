@@ -105,6 +105,22 @@ export default function OrdersScreen() {
     }
   };
 
+  const rejectDirectUpi = async (item: any) => {
+    setBusyId(item._id);
+    try {
+      await ShopkeeperAPI.post(`/admin/orders/${item._id}/confirm-upi`, {
+        action: 'reject',
+        rejectionReason: 'Payment not received in shopkeeper bank/UPI app'
+      });
+      Alert.alert('Rejected', `Marked Direct UPI payment as not received for ${item.orderNumber}`);
+      load(false);
+    } catch (err: any) {
+      Alert.alert('UPI Reject Error', formatApiError(err, 'Could not reject UPI payment'));
+    } finally {
+      setBusyId(null);
+    }
+  };
+
   const verifyOtp = async (id: string) => {
     const code = (otpMap[id] || '').trim();
     if (!code) {
@@ -226,12 +242,19 @@ export default function OrdersScreen() {
                   </TouchableOpacity>
                 </View>
               )}
+              {item.paymentMethod === 'upi_direct' && item.paymentStatus === 'paid' && (
+                <View style={{ marginTop: 8, padding: 8, borderRadius: 8, backgroundColor: '#ecfdf5', borderWidth: 1, borderColor: '#6ee7b7' }}>
+                  <Text style={{ fontWeight: '900', fontSize: 12, color: '#065f46' }}>
+                    Direct UPI Confirmed • Verified UTR: {item.directUpiDetails?.verifiedUtr || 'Manual Confirm'}
+                  </Text>
+                </View>
+              )}
               {item.paymentMethod === 'upi_direct' && item.paymentStatus !== 'paid' && item.fulfillmentStatus !== 'cancelled' && (
                 <View style={{ marginTop: 8, padding: 10, borderRadius: 10, backgroundColor: '#fffbeb', borderWidth: 1, borderColor: '#fcd34d', gap: 6 }}>
                   <Text style={{ fontWeight: '900', fontSize: 12, color: '#92400e' }}>
-                    Direct UPI Pending {item.directUpiDetails?.submittedRef ? `(Cust Ref: ${item.directUpiDetails.submittedRef})` : ''}
+                    Direct UPI {item.directUpiDetails?.verificationStatus === 'rejected' ? 'Rejected' : 'Pending'} {item.directUpiDetails?.submittedRef ? `(Cust Ref: ${item.directUpiDetails.submittedRef})` : ''}
                   </Text>
-                  <View style={{ flexDirection: 'row', gap: 8 }}>
+                  <View style={{ flexDirection: 'row', gap: 6, alignItems: 'center' }}>
                     <TextInput
                       placeholder="Verified Bank UTR"
                       value={otpMap[`utr_${item._id}`] ?? item.directUpiDetails?.submittedRef ?? ''}
@@ -243,7 +266,14 @@ export default function OrdersScreen() {
                       disabled={busyId === item._id}
                       style={[styles.actionBtn, { marginTop: 0, backgroundColor: '#15803d' }]}
                     >
-                      <Text style={styles.btnText}>Confirm UPI</Text>
+                      <Text style={styles.btnText}>Confirm</Text>
+                    </TouchableOpacity>
+                    <TouchableOpacity
+                      onPress={() => rejectDirectUpi(item)}
+                      disabled={busyId === item._id}
+                      style={[styles.actionBtn, { marginTop: 0, backgroundColor: '#dc2626' }]}
+                    >
+                      <Text style={styles.btnText}>Reject</Text>
                     </TouchableOpacity>
                   </View>
                 </View>
