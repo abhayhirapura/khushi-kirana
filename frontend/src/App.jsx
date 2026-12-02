@@ -22,6 +22,8 @@ const Cart = lazy(() => import('./pages/Cart.jsx'));
 const Checkout = lazy(() => import('./pages/Checkout.jsx'));
 const Profile = lazy(() => import('./pages/Profile.jsx'));
 const OrderTracking = lazy(() => import('./pages/OrderTracking.jsx'));
+const PrivacyPolicyPage = lazy(() => import('./pages/LegalPages.jsx').then((m) => ({ default: m.PrivacyPolicyPage })));
+const TermsOfServicePage = lazy(() => import('./pages/LegalPages.jsx').then((m) => ({ default: m.TermsOfServicePage })));
 
 function MobileBottomNav({ onOpenAssistant }) {
   const { cartCount, getSubtotalPaise } = useCart();
@@ -98,6 +100,10 @@ function App() {
                       <Route path="/products/:id" element={<ProductDetail />} />
                       <Route path="/cart" element={<Cart />} />
                       <Route path="/checkout" element={<Checkout />} />
+                      <Route path="/privacy" element={<PrivacyPolicyPage />} />
+                      <Route path="/privacy-policy" element={<PrivacyPolicyPage />} />
+                      <Route path="/terms" element={<TermsOfServicePage />} />
+                      <Route path="/terms-of-service" element={<TermsOfServicePage />} />
 
                       <Route
                         path="/profile"

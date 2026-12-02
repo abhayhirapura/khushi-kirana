@@ -1,4 +1,5 @@
 import React from 'react';
+import { Link } from 'react-router-dom';
 import { Phone, MapPin, ShieldCheck, MessageCircle, Smartphone, Navigation, Clock } from 'lucide-react';
 import {
   BUSINESS_CONTACT,
@@ -115,6 +116,11 @@ const Footer = () => {
           <p className="mt-4 text-xs text-emerald-300/80">
             {displayOwnerName ? `Owned & Operated by ${displayOwnerName}` : displayStoreName}
           </p>
+          <div className="mt-3 flex flex-wrap gap-3 text-xs font-bold text-emerald-200">
+            <Link to="/privacy" className="hover:underline">Privacy Policy</Link>
+            <span>•</span>
+            <Link to="/terms" className="hover:underline">Terms of Service</Link>
+          </div>
         </div>
       </div>
     </footer>
