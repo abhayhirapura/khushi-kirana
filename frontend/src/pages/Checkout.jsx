@@ -313,6 +313,12 @@ const Checkout = () => {
     <div className="max-w-5xl mx-auto px-4 sm:px-6 lg:px-8 py-8 space-y-6">
       <h1 className="text-2xl sm:text-3xl font-black text-slate-900 dark:text-white">{strings.checkout}</h1>
 
+      {cartItems.some((it) => it.product?.isSampleInventory) && (
+        <div className="p-4 rounded-2xl bg-amber-50 border-2 border-amber-300 text-amber-950 font-bold text-sm">
+          Demo Catalogue Notice: Your basket includes sample/demo items with unverified pricing &amp; stock. Real orders are blocked until verified live by the shopkeeper.
+        </div>
+      )}
+
       {error && (
         <div className="p-4 rounded-2xl bg-red-50 border-2 border-red-200 text-red-800 font-bold text-sm">
           {error}

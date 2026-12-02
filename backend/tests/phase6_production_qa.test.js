@@ -17,6 +17,8 @@ const { createApp } = await import('../src/server.js');
 const { parseCloudinaryUrl, processAndStoreProductImage } = await import('../src/services/mediaService.js');
 const { config } = await import('../src/config/env.js');
 const { default: User } = await import('../src/models/User.js');
+const { default: Product } = await import('../src/models/Product.js');
+const { buildSeedProducts } = await import('../src/seeds/kiranaCatalogData.js');
 const { setEmailDispatchOverrideForTests } = await import('../src/services/emailProviderAdapter.js');
 const { setTurnstileVerifierForTests } = await import('../src/services/captchaService.js');
 
@@ -232,6 +234,23 @@ describe('Phase 6 Production Security, Privacy, Media Persistence & Guardrail Ve
         .send({ email: 'prodbuyer@khushi.test', password: 'BuyerPass#2026' });
       expect(passLogin.status).toBe(200);
       expect(passLogin.body.token).toBeTruthy();
+
+      // Demo catalog sample item must block real order creation in production
+      const demoItem = await Product.create({ ...buildSeedProducts()[0], sku: 'KK-PROD-DEMO-GUARD' });
+      const demoVal = await request(app)
+        .post('/api/v1/orders/validate-cart')
+        .set('Origin', config.customerOrigins[0])
+        .send({ fulfillmentType: 'pickup', items: [{ product: demoItem._id, quantity: 1 }] });
+      expect(demoVal.status).toBe(200);
+      expect(demoVal.body.valid).toBe(false);
+
+      const demoOrd = await request(app)
+        .post('/api/v1/orders')
+        .set('Origin', config.customerOrigins[0])
+        .set('Authorization', `Bearer ${passLogin.body.token}`)
+        .send({ fulfillmentType: 'pickup', paymentMethod: 'pay_at_store', captchaToken: 'valid_turnstile_tok', orderItems: [{ product: demoItem._id, quantity: 1 }] });
+      expect(demoOrd.status).toBe(400);
+      expect(demoOrd.body.code).toBe('UNVERIFIED_DEMO_INVENTORY');
     } finally {
       config.nodeEnv = prevEnv;
       setTurnstileVerifierForTests(null);

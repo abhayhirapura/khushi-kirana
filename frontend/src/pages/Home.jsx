@@ -158,6 +158,14 @@ const Home = ({ searchQuery, onOpenAssistant }) => {
 
       {/* Category & Subcategory Selection */}
       <section id="kirana-catalog" className="space-y-4">
+        {storeConfig?.inventoryMode === 'demo_preview' && (
+          <div className="p-3.5 rounded-2xl bg-amber-50 border-2 border-amber-300 text-amber-950 text-xs sm:text-sm font-bold flex flex-wrap items-center justify-between gap-2">
+            <span>
+              <strong>{strings.sampleCatalogBadge || 'Demo Catalogue'}:</strong>{' '}
+              Sample prices &amp; stock are displayed for catalogue preview only. Real orders are prevented until live shopkeeper inventory is verified.
+            </span>
+          </div>
+        )}
         <div className="flex items-center justify-between flex-wrap gap-2">
           <h2 className="text-xl font-black text-slate-900 dark:text-white">{strings.shopByCategory}</h2>
           <span className="text-xs font-bold text-slate-600">{pagination.total} {strings.itemsAvailable}</span>

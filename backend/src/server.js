@@ -16,7 +16,8 @@ import { scheduleAutomatedBackups } from './services/backupService.js';
 import { releaseExpiredOrders } from './controllers/orderController.js';
 import StoreSettings from './models/StoreSettings.js';
 import Category from './models/Category.js';
-import { SEED_CATEGORIES } from './seeds/kiranaCatalogData.js';
+import Product from './models/Product.js';
+import { SEED_CATEGORIES, buildSeedProducts } from './seeds/kiranaCatalogData.js';
 
 import authRoutes from './routes/authRoutes.js';
 import productRoutes from './routes/productRoutes.js';
@@ -226,6 +227,19 @@ if (isDirectExecution) {
     }
     if ((await Category.countDocuments()) === 0) {
       await Category.insertMany(SEED_CATEGORIES);
+    }
+    const existingTotal = await Product.countDocuments();
+    const existingSeedCount = await Product.countDocuments({ catalogSource: 'seed' });
+    if (existingTotal === 0 || (store.inventoryMode === 'demo_preview' && existingSeedCount === 0)) {
+      const seedProducts = buildSeedProducts();
+      const existingSkus = new Set(
+        (await Product.find({ sku: { $in: seedProducts.map((p) => p.sku) } }).select('sku').lean()).map((d) => d.sku)
+      );
+      const missing = seedProducts.filter((p) => !existingSkus.has(p.sku));
+      if (missing.length > 0) {
+        await Product.insertMany(missing, { ordered: false });
+        console.log(`[CATALOG_SEED_INIT] Safely imported ${missing.length} missing demo catalog products.`);
+      }
     }
   } catch (bootErr) {
     console.error('[STORE_INIT_WARN]', bootErr.message);

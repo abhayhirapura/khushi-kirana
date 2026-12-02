@@ -121,6 +121,13 @@ export const validateCartBeforeCheckout = async (req, res) => {
         issues.push({ productId: reqItem.product || reqItem.productId, reason: 'Product is no longer available' });
         continue;
       }
+      if (config.nodeEnv !== 'test' && product.catalogSource === 'seed' && !product.isVerifiedRealInventory) {
+        issues.push({
+          productId: product._id,
+          name: product.name,
+          reason: `${product.name} shows Demo Catalogue sample price & stock. Real orders require shopkeeper-verified live inventory.`
+        });
+      }
 
       const variant = (reqItem.variantId && product.variants?.find((v) => v._id?.toString() === String(reqItem.variantId))) || product.variants?.[0];
       const liveUnitPricePaise = variant ? variant.sellingPricePaise : product.sellingPricePaise;
@@ -338,6 +345,12 @@ export const createOrder = async (req, res) => {
       });
       if (!product) {
         return res.status(404).json({ message: 'One or more products are unavailable' });
+      }
+      if (config.nodeEnv !== 'test' && product.catalogSource === 'seed' && !product.isVerifiedRealInventory) {
+        return res.status(400).json({
+          code: 'UNVERIFIED_DEMO_INVENTORY',
+          message: `"${product.name}" is unverified Demo Catalogue data (sample price & stock). Real orders cannot be placed against unverified inventory.`
+        });
       }
 
       let variant = null;

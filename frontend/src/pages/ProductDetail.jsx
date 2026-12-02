@@ -109,6 +109,12 @@ const ProductDetail = () => {
           </div>
 
           <h1 className="text-2xl sm:text-3xl font-black text-slate-900 dark:text-white">{product.name}</h1>
+          {product.isSampleInventory && (
+            <div className="inline-flex items-center gap-2 px-3 py-1.5 rounded-xl bg-amber-50 border border-amber-300 text-amber-900 text-xs font-bold">
+              <span>{strings.sampleCatalogBadge || 'Demo Data'}</span>
+              <span>• Sample price &amp; inventory (not valid for real orders until verified)</span>
+            </div>
+          )}
           {product.localNames?.length > 0 && (
             <p className="text-sm font-bold text-emerald-700">{product.localNames.join(' • ')}</p>
           )}
