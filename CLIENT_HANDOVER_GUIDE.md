@@ -46,7 +46,12 @@ This guide defines every concrete step to hand over **Khushi Kirana** cleanly fr
 ### Step E — Install Android Apps & Bookmark Portals
 1. Keep **Khushi Kirana Customer** (`artifacts/prod-apk/khushi-kirana-customer-prod.apk`) private until final owner approval; then publish/share only after owner sign-off.
 2. Install **Khushi Kirana Shopkeeper (Private)** (`artifacts/prod-apk/khushi-kirana-shopkeeper-prod.apk`) on the owner's phone only (never publish publicly).
-3. Bookmark the live **Customer Storefront** (`https://khushi-kirana-shop.pages.dev`) and **Private Shopkeeper Portal** (`https://khushi-kirana-portal.pages.dev`). *(Note: Backend API `https://khushi-kirana-api.onrender.com` runs on Render Free tier and wakes up in ~50s after 15 minutes of inactivity; customers use mobile/email + password login because paid SMS OTP is disabled.)*
+3. Bookmark the live **Customer Storefront** (`https://khushi-kirana-shop.pages.dev`) and **Private Shopkeeper Portal** (`https://khushi-kirana-portal.pages.dev`). Public legal URLs are live at `/privacy` and `/terms`.
+   - **Customer Auth & Anti-Abuse Live Config (`store-config`):**
+     - **Email OTP & Password Reset:** Brevo Free HTTP API (verified sender `chhotuhirapura@gmail.com`).
+     - **Continue with Google:** Published **External (`In production`)** in Google Cloud project `khushi-kirana` (`GOOGLE_WEB_CLIENT_ID`: `185219895094-8g3j25d6p09si9timnk6k4jt53e7o1dm.apps.googleusercontent.com`; `GOOGLE_ANDROID_CLIENT_ID`: `185219895094-h2k9tpgmiijq48vsf6u6klhedino2iil.apps.googleusercontent.com`).
+     - **Bot Protection:** Cloudflare Turnstile widget (`0x4AAAAAAGcQVgQLkfiY1GA-`) on web + single-use cryptographic challenge on Android.
+     - *(Note: Backend API `https://khushi-kirana-api.onrender.com` runs on Render Free tier and wakes up in ~50s after 15 minutes of inactivity; SMS OTP remains disabled until TRAI DLT + SMS gateway are budgeted.)*
 
 ### Step F — Daily Closing & Backup Drill (10-Minute Training)
 1. Practice **Daily Closing** in `Today's Sales & Closing -> Load Today's Closing Summary`, enter drawer cash count, and click **Close & Audit Day**.
