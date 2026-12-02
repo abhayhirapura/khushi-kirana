@@ -142,7 +142,7 @@ export function setTurnstileVerifierForTests(fn) {
 
 export function getCaptchaStatus() {
   const siteKey = String(process.env.TURNSTILE_SITE_KEY || '').trim();
-  const secretKey = String(process.env.TURNSTILE_SECRET_KEY || '').trim();
+  const secretKey = String(process.env.TURNSTILE_SECRET_KEY || process.env.TURNSTILE_SECRET || '').trim();
   return {
     turnstileEnabled: Boolean(siteKey && secretKey),
     siteKey,
@@ -196,12 +196,13 @@ export async function verifyAbuseProtection({
   }
 
   const token = String(captchaToken || '').trim();
-  if (!token) {
+  if (!token || token.length > 2048) {
     throw Object.assign(new Error('Please complete the security verification check before continuing.'), { statusCode: 400 });
   }
 
+  const secret = String(process.env.TURNSTILE_SECRET_KEY || process.env.TURNSTILE_SECRET || '').trim();
   const form = new URLSearchParams({
-    secret: String(process.env.TURNSTILE_SECRET_KEY).trim(),
+    secret,
     response: token
   });
   const remoteIp = req?.ip || req?.headers?.['cf-connecting-ip'];
@@ -209,6 +210,8 @@ export async function verifyAbuseProtection({
 
   const resp = await fetch('https://challenges.cloudflare.com/turnstile/v0/siteverify', {
     method: 'POST',
+    headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+    signal: AbortSignal.timeout(10_000),
     body: form
   });
   if (!resp.ok) {
@@ -217,6 +220,28 @@ export async function verifyAbuseProtection({
   const result = await resp.json();
   if (!result.success) {
     throw Object.assign(new Error('Security check failed or expired. Please complete CAPTCHA again.'), { statusCode: 400 });
+  }
+
+  // Canonical Spin production rule: validate Turnstile hostname and reject localhost/unrelated hosts in production
+  if (config.nodeEnv === 'production') {
+    const configuredHosts = String(process.env.TURNSTILE_HOSTNAMES || '')
+      .split(',')
+      .map((h) => h.trim().toLowerCase())
+      .filter(Boolean);
+    const derivedHosts = (config.customerOrigins || [])
+      .map((o) => {
+        try { return new URL(o).hostname.toLowerCase(); } catch { return ''; }
+      })
+      .filter(Boolean);
+    const allowedHosts = new Set(
+      (configuredHosts.length ? configuredHosts : derivedHosts).filter(
+        (h) => h !== 'localhost' && h !== '127.0.0.1'
+      )
+    );
+    const verifiedHost = String(result.hostname || '').trim().toLowerCase();
+    if (!allowedHosts.size || !allowedHosts.has(verifiedHost)) {
+      throw Object.assign(new Error('Security check hostname mismatch. Please retry on the official website.'), { statusCode: 400 });
+    }
   }
 
   return { verified: true, method: 'cloudflare_turnstile' };
