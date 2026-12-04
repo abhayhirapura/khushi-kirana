@@ -123,6 +123,21 @@ async function run() {
     await page.waitForSelector('a[href^="/products/"]', { timeout: 10000 });
     results.performance.customerInitialLoadMs = Date.now() - tNavStart;
 
+    // Assert rendered customer content, not just product containers or API success.
+    const firstCard = page.locator('[data-testid="product-card"]').first();
+    await firstCard.waitFor({ timeout: 10000 });
+    const firstProductName = await firstCard.locator('h3').innerText();
+    const firstProductPrice = await firstCard.getByText(/₹\\d+/).first().innerText();
+    const firstProductImage = firstCard.locator('img').first();
+    const firstProductAdd = firstCard.getByRole('button', { name: /डालें|Add/i }).first();
+    if (!firstProductName.trim()) throw new Error('Product card name is not visible');
+    if (!/₹\\d+/.test(firstProductPrice)) throw new Error('Product card price is not visible');
+    if (!(await firstProductImage.isVisible())) throw new Error('Product card image is not visible');
+    if (!(await firstProductAdd.isVisible())) throw new Error('Product purchase control is not visible');
+    const productImageState = await firstProductImage.evaluate((img) => ({ complete: img.complete, naturalWidth: img.naturalWidth }));
+    if (!productImageState.complete || productImageState.naturalWidth === 0) throw new Error('Product image did not load');
+    results.assertions.push('Rendered product name, price, image, and purchase control verified');
+
     const tApiStart = Date.now();
     await page.evaluate(() => fetch('/api/products?page=1&limit=24').then((r) => r.json()));
     results.performance.productsApiMs = Date.now() - tApiStart;

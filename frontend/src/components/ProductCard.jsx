@@ -10,6 +10,7 @@ const ProductCard = ({ product }) => {
 
   const variants = product.variants?.length ? product.variants : [];
   const [selectedVariantIdx, setSelectedVariantIdx] = useState(0);
+  const [imageSrc, setImageSrc] = useState(product.image || '/images/household.svg');
   const activeVariant = variants[selectedVariantIdx] || null;
 
   const variantId = activeVariant?._id || 'default';
@@ -33,7 +34,7 @@ const ProductCard = ({ product }) => {
     : null;
 
   return (
-    <div className="flex flex-col justify-between rounded-2xl border-2 border-emerald-100 dark:border-slate-800 bg-white dark:bg-slate-900 shadow-sm hover:shadow-md transition overflow-hidden">
+    <article data-testid="product-card" className="flex flex-col justify-between rounded-2xl border-2 border-emerald-100 dark:border-slate-800 bg-white dark:bg-slate-900 shadow-sm hover:shadow-md transition overflow-hidden">
       <div className="relative">
         {discountPct > 0 && (
           <span className="absolute top-3 left-3 z-10 px-2.5 py-1 rounded-lg text-xs font-black bg-emerald-600 text-white">
@@ -75,10 +76,14 @@ const ProductCard = ({ product }) => {
             </div>
           ) : (
             <img
-              src={product.image}
+              src={imageSrc}
               alt={product.name}
               className="max-h-full max-w-full object-contain rounded-lg"
               loading="lazy"
+              decoding="async"
+              onError={() => {
+                if (imageSrc !== '/images/household.svg') setImageSrc('/images/household.svg');
+              }}
             />
           )}
         </Link>
@@ -172,7 +177,7 @@ const ProductCard = ({ product }) => {
           )}
         </div>
       </div>
-    </div>
+    </article>
   );
 };
 

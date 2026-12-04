@@ -26,6 +26,7 @@ const Home = ({ searchQuery, onOpenAssistant }) => {
   const [pagination, setPagination] = useState({ page: 1, totalPages: 1, total: 0 });
   const [page, setPage] = useState(1);
   const [loading, setLoading] = useState(true);
+  const [slowLoading, setSlowLoading] = useState(false);
   const [loadError, setLoadError] = useState('');
   const [category, setCategory] = useState('');
   const [subcategory, setSubcategory] = useState('');
@@ -50,9 +51,12 @@ const Home = ({ searchQuery, onOpenAssistant }) => {
   }, [category, subcategory, searchQuery, sort, qualityGrade, inStockOnly]);
 
   useEffect(() => {
+    let slowTimer;
     const fetchProducts = async () => {
       try {
         setLoading(true);
+        setSlowLoading(false);
+        slowTimer = setTimeout(() => setSlowLoading(true), 5000);
         const params = { page, limit: 16 };
         if (category) params.category = category;
         if (subcategory) params.subcategory = subcategory;
@@ -69,6 +73,7 @@ const Home = ({ searchQuery, onOpenAssistant }) => {
         setLoadError(err?.response?.data?.message || strings.networkErrorTitle || 'Unable to load products');
         setProducts([]);
       } finally {
+        clearTimeout(slowTimer);
         setLoading(false);
       }
     };
@@ -280,11 +285,39 @@ const Home = ({ searchQuery, onOpenAssistant }) => {
       )}
 
       {/* Product Grid */}
-      {loading ? (
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-5">
-          {[...Array(8)].map((_, idx) => (
-            <div key={idx} className="h-80 rounded-2xl bg-white dark:bg-slate-900 border border-emerald-100 animate-pulse" />
-          ))}
+      {loading && products.length === 0 ? (
+        <div
+          className="space-y-4"
+          role="status"
+          aria-live="polite"
+          aria-busy="true"
+          aria-label="Loading product catalog"
+        >
+          <div className="rounded-2xl border border-emerald-200 bg-emerald-50/70 px-4 py-3 text-sm font-bold text-emerald-900 dark:border-emerald-900 dark:bg-emerald-950/40 dark:text-emerald-100">
+            {slowLoading
+              ? 'The shop is waking up. Your catalog is still loading…'
+              : 'Loading real products, prices, and stock…'}
+          </div>
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-5">
+            {[...Array(8)].map((_, idx) => (
+              <div key={idx} className="catalog-skeleton" aria-hidden="true">
+                <div className="catalog-skeleton-image" />
+                <div className="catalog-skeleton-line catalog-skeleton-line-wide" />
+                <div className="catalog-skeleton-line" />
+                <div className="catalog-skeleton-pills"><span /><span /><span /></div>
+                <div className="catalog-skeleton-footer"><span /><span /></div>
+              </div>
+            ))}
+          </div>
+          {slowLoading && (
+            <button
+              type="button"
+              onClick={() => setRefreshTick((t) => t + 1)}
+              className="min-h-[44px] px-5 rounded-xl border-2 border-emerald-300 text-emerald-800 dark:text-emerald-200 font-black"
+            >
+              {strings.retry || 'Try again'}
+            </button>
+          )}
         </div>
       ) : loadError ? (
         <div className="bg-red-50 dark:bg-slate-900 rounded-2xl p-8 text-center border-2 border-red-200 space-y-3">
@@ -314,10 +347,19 @@ const Home = ({ searchQuery, onOpenAssistant }) => {
           </button>
         </div>
       ) : (
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-5">
-          {products.map((p) => (
-            <ProductCard key={p._id} product={p} />
-          ))}
+        <div className="relative">
+          {loading && (
+            <div className="absolute inset-x-0 -top-3 z-10 flex justify-center pointer-events-none">
+              <span className="rounded-full bg-white/95 px-4 py-1.5 text-xs font-black text-emerald-800 shadow-md dark:bg-slate-900/95 dark:text-emerald-200">
+                Updating catalog…
+              </span>
+            </div>
+          )}
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-5">
+            {products.map((p) => (
+              <ProductCard key={p._id} product={p} />
+            ))}
+          </div>
         </div>
       )}
 
