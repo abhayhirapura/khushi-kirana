@@ -373,6 +373,29 @@ export default function App() {
       </header>
 
       <main className="max-w-7xl mx-auto px-4 sm:px-6 py-6 space-y-6">
+        <section className="grid grid-cols-2 lg:grid-cols-4 gap-3" aria-label="Store overview">
+          <div className="rounded-2xl bg-white border border-emerald-100 p-4 shadow-sm">
+            <p className="text-[11px] font-black uppercase tracking-wide text-slate-500">Today&apos;s sales</p>
+            <p className="mt-1 text-2xl font-black text-emerald-800">₹{((stats?.cards?.todaySalesPaise || 0) / 100).toFixed(0)}</p>
+            <p className="text-xs font-bold text-slate-500">Cash, UPI and credit</p>
+          </div>
+          <div className="rounded-2xl bg-white border border-amber-100 p-4 shadow-sm">
+            <p className="text-[11px] font-black uppercase tracking-wide text-slate-500">Orders to prepare</p>
+            <p className="mt-1 text-2xl font-black text-amber-700">{stats?.cards?.pendingPickupCount || 0}</p>
+            <p className="text-xs font-bold text-slate-500">Pickup and delivery queue</p>
+          </div>
+          <div className="rounded-2xl bg-white border border-rose-100 p-4 shadow-sm">
+            <p className="text-[11px] font-black uppercase tracking-wide text-slate-500">Low stock</p>
+            <p className="mt-1 text-2xl font-black text-rose-700">{stats?.cards?.lowStockCount || 0}</p>
+            <p className="text-xs font-bold text-slate-500">Items needing attention</p>
+          </div>
+          <div className="rounded-2xl bg-white border border-sky-100 p-4 shadow-sm">
+            <p className="text-[11px] font-black uppercase tracking-wide text-slate-500">Store status</p>
+            <p className="mt-1 text-lg font-black text-sky-800">{stats?.deliveryEnabled ? 'Delivery live' : 'Pickup ready'}</p>
+            <p className="text-xs font-bold text-slate-500">{stats?.storeSettings && isStoreAddressConfigured(stats.storeSettings.address) ? 'Address configured' : 'Finish store setup'}</p>
+          </div>
+        </section>
+
         {/* Daily Operations Tiles */}
         <div className="space-y-3">
           <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
