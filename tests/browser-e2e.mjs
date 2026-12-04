@@ -4,6 +4,7 @@ import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import mongoose from '../backend/node_modules/mongoose/index.js';
+import StoreSettings from '../backend/src/models/StoreSettings.js';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const SCREENSHOT_DIR = path.join(ROOT, 'artifacts/screenshots');
@@ -56,6 +57,10 @@ async function run() {
       else reject(new Error(`Seeder failed (${code}): ${out}`));
     });
   });
+
+  await mongoose.connect(DB_URI);
+  await StoreSettings.updateMany({}, { $set: { 'paymentSettings.razorpayEnabled': true } });
+  await mongoose.disconnect();
 
   // 2. Start Backend, Customer Web, and Admin Web
   const backendProc = startProc('node', ['backend/src/server.js'], {
@@ -127,11 +132,11 @@ async function run() {
     const firstCard = page.locator('[data-testid="product-card"]').first();
     await firstCard.waitFor({ timeout: 10000 });
     const firstProductName = await firstCard.locator('h3').innerText();
-    const firstProductPrice = await firstCard.getByText(/₹\\d+/).first().innerText();
+    const firstProductPrice = await firstCard.getByText(/₹\d+/).first().innerText();
     const firstProductImage = firstCard.locator('img').first();
     const firstProductAdd = firstCard.getByRole('button', { name: /डालें|Add/i }).first();
     if (!firstProductName.trim()) throw new Error('Product card name is not visible');
-    if (!/₹\\d+/.test(firstProductPrice)) throw new Error('Product card price is not visible');
+    if (!/₹\d+/.test(firstProductPrice)) throw new Error('Product card price is not visible');
     if (!(await firstProductImage.isVisible())) throw new Error('Product card image is not visible');
     if (!(await firstProductAdd.isVisible())) throw new Error('Product purchase control is not visible');
     const productImageState = await firstProductImage.evaluate((img) => ({ complete: img.complete, naturalWidth: img.naturalWidth }));
@@ -201,7 +206,6 @@ async function run() {
 
     // ─── B. COMPLETE CUSTOMER JOURNEY (OTP LOGIN -> SEARCH -> CART -> PICKUP -> ONLINE PAY TEST -> OTP) ──
     await page.goto(`http://127.0.0.1:${FRONTEND_PORT}/login`, { waitUntil: 'networkidle' });
-    await page.getByRole('button', { name: /Password/i }).click();
     await page.locator('main form input').nth(0).fill('9999988888');
     await page.locator('main form input[type="password"]').fill('KhushiUser#2026!');
     await page.locator('main form button[type="submit"]').click();
@@ -227,7 +231,7 @@ async function run() {
     await page.screenshot({ path: path.join(SCREENSHOT_DIR, 'customer-checkout.png'), fullPage: true });
 
     // Select Online Payment (Razorpay Test Mode) & Confirm Order
-    await page.locator('input[type="radio"]').first().check();
+    await page.locator('label').filter({ hasText: /Pay Online|ऑनलाइन भुगतान|Online Payment|ઓનલાઇન/ }).first().locator('input[type="radio"]').check();
     await page.locator('button[type="submit"]').click();
     await page.waitForSelector('text=Razorpay Test Mode Verification', { timeout: 10000 });
     await page.getByRole('button', { name: 'Complete Test Payment' }).click();
