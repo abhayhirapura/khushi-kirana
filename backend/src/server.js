@@ -19,6 +19,8 @@ import Category from './models/Category.js';
 import Product from './models/Product.js';
 import { SEED_CATEGORIES, buildSeedProducts } from './seeds/kiranaCatalogData.js';
 
+const CUSTOMER_APK_URL = 'https://github.com/abhayhirapura/khushi-kirana/releases/download/v2.0.0/khushi-kirana-customer.apk';
+
 import authRoutes from './routes/authRoutes.js';
 import productRoutes from './routes/productRoutes.js';
 import cartRoutes from './routes/cartRoutes.js';
@@ -83,7 +85,7 @@ export function createApp() {
       customerVersion: '2.0.0',
       shopkeeperVersion: '2.0.0',
       minSupportedVersion: '2.0.0',
-      apkDownloadUrl: config.apkDownloadUrl || '/downloads/khushi-kirana-customer.apk'
+      apkDownloadUrl: config.apkDownloadUrl || CUSTOMER_APK_URL
     });
   };
   app.get('/api/health', healthHandler);
@@ -118,6 +120,7 @@ export function createApp() {
   app.get('/downloads', (_req, res) => {
     const customerApkPath = path.resolve(__dirname, '../../artifacts/apk/khushi-kirana-customer.apk');
     const exists = fs.existsSync(customerApkPath);
+    if (!exists) return res.redirect(CUSTOMER_APK_URL);
     const mb = exists ? (fs.statSync(customerApkPath).size / (1024 * 1024)).toFixed(1) : '0';
     res.setHeader('Content-Type', 'text/html; charset=utf-8');
     res.send(`<!doctype html><html><head><meta name="viewport" content="width=device-width,initial-scale=1"><title>Khushi Kirana Android App</title></head><body style="font-family:sans-serif;max-width:480px;margin:2rem auto;padding:1.25rem;background:#f0fdf4;color:#0f172a"><h1>Khushi Kirana Android App</h1><p>Version 2.0.0 (${mb} MB)</p>${exists ? '<a href="/downloads/khushi-kirana-customer.apk" download="khushi-kirana-customer.apk" style="display:inline-block;padding:14px 20px;background:#15803d;color:#fff;font-weight:800;border-radius:12px;text-decoration:none">Download Customer APK</a>' : '<p>APK build not available yet.</p>'}</body></html>`);
