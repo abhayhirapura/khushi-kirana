@@ -97,7 +97,7 @@ export const AuthProvider = ({ children }) => {
   const logout = async () => {
     try {
       if (user?.token) await API.post('/auth/logout');
-    } catch {}
+    } catch { /* the session is cleared locally even if logout is offline */ }
     localStorage.removeItem('userInfo');
     setUser(null);
   };

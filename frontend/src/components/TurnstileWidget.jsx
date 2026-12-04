@@ -28,7 +28,7 @@ export default function TurnstileWidget({ siteKey, onVerify, onExpire }) {
     loadTurnstileScript().then(() => {
       if (!mounted || !containerRef.current || !window.turnstile) return;
       if (widgetIdRef.current !== null) {
-        try { window.turnstile.remove(widgetIdRef.current); } catch {}
+        try { window.turnstile.remove(widgetIdRef.current); } catch { /* widget may already be gone */ }
       }
       widgetIdRef.current = window.turnstile.render(containerRef.current, {
         sitekey: siteKey,
@@ -44,7 +44,7 @@ export default function TurnstileWidget({ siteKey, onVerify, onExpire }) {
     return () => {
       mounted = false;
       if (widgetIdRef.current !== null && window.turnstile) {
-        try { window.turnstile.remove(widgetIdRef.current); } catch {}
+        try { window.turnstile.remove(widgetIdRef.current); } catch { /* widget may already be gone */ }
       }
     };
   }, [siteKey]);

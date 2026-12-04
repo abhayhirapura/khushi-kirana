@@ -2,9 +2,10 @@ import { chromium } from 'playwright';
 import { spawn } from 'child_process';
 import fs from 'fs';
 import path from 'path';
+import { fileURLToPath } from 'url';
 import mongoose from '../backend/node_modules/mongoose/index.js';
 
-const ROOT = '/Users/arjunsinghrajawat/Desktop/khushi';
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const SCREENSHOT_DIR = path.join(ROOT, 'artifacts/screenshots');
 fs.mkdirSync(SCREENSHOT_DIR, { recursive: true });
 

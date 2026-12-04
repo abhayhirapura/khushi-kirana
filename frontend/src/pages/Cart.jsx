@@ -42,6 +42,9 @@ const Cart = () => {
             if (!item.product) return null;
             const unitPaise = item.unitPricePaise ?? item.product.sellingPricePaise;
             const variantId = item.variantId || 'default';
+            const selectedVariant = item.product.variants?.find((variant) => String(variant._id) === String(variantId));
+            const availableUnits = selectedVariant?.availableUnits ?? null;
+            const canIncrease = availableUnits === null || item.quantity < availableUnits;
             return (
               <div
                 key={`${item.product._id}-${variantId}`}
@@ -72,8 +75,9 @@ const Cart = () => {
                     <span className="px-3 font-black">{item.quantity}</span>
                     <button
                       type="button"
+                      disabled={!canIncrease}
                       onClick={() => updateCartItem(item.product._id, item.quantity + 1, variantId)}
-                      className="px-3 h-[44px] hover:bg-emerald-700"
+                      className="px-3 h-[44px] hover:bg-emerald-700 disabled:cursor-not-allowed disabled:opacity-50"
                     >
                       <Plus className="w-4 h-4" />
                     </button>

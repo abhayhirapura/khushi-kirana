@@ -168,7 +168,9 @@ const Home = ({ searchQuery, onOpenAssistant }) => {
         )}
         <div className="flex items-center justify-between flex-wrap gap-2">
           <h2 className="text-xl font-black text-slate-900 dark:text-white">{strings.shopByCategory}</h2>
-          <span className="text-xs font-bold text-slate-600">{pagination.total} {strings.itemsAvailable}</span>
+          <span className="text-xs font-bold text-slate-600" aria-live="polite">
+            {loading ? (strings.loading || 'Loading…') : `${pagination.total} ${strings.itemsAvailable}`}
+          </span>
         </div>
         <CategoryList selectedCategory={category} onSelectCategory={handleCategoryChange} />
 

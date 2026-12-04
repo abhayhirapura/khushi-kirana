@@ -7,7 +7,7 @@ import {
   validateAllowedProduct,
   toBaseUnitQuantity,
   formatINR
-} from '@khushi/shared';
+} from '../../packages/shared/src/index.js';
 
 test('mobile-customer: supports all 4 UI languages with complete rural-friendly labels', () => {
   assert.equal(SUPPORTED_LANGUAGES.length, 4);

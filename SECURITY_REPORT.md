@@ -1,19 +1,29 @@
 # Khushi Kirana — Security & Privacy Report
 
 ## Vulnerabilities Identified & Fixed During Audit
-1. **Removed Hardcoded JWT Fallback Secret**: Previously `authMiddleware.js`, `generateToken.js`, and `productController.js` fell back to `'fallback_secret_key'`. Now `backend/src/config/env.js` fails closed in `production` if `JWT_SECRET` is absent and generates a random per-process ephemeral secret in non-production.
-2. **Eliminated Auto-Admin Registration Escalation**: Previously `registerUser` promoted the first registered user to `'admin'`. Public registration now ALWAYS assigns `'customer'`. Owner initialization uses `/api/admin/auth/bootstrap-owner` gated by `ADMIN_BOOTSTRAP_SECRET` when zero owners exist.
-3. **Removed Mock Password Reset Link Exposure**: Removed the endpoint that returned `/reset-password/${user._id}` in JSON.
-4. **Fixed Payment Verification Bypass & Frontend Amount Tampering**: Previously `paymentController.js` accepted `isMock: true` and trusted `req.body.amount`. Now all order amounts are computed server-side in integer paise, `PAYMENT_MODE=live` strictly blocks test payments when gateway keys are absent, and signatures + webhooks use `crypto.timingSafeEqual` HMAC-SHA256 verification with idempotency keys.
-5. **Separated Customer & Shopkeeper Interfaces**: Removed `/admin`, `AdminRoute`, and `DeliveryPartnerDashboard` from `frontend/`. Created an isolated `admin-web/` deployment with separate `/api/admin/auth/login` + RFC 6238 TOTP 2FA + RBAC (`owner`, `staff`, `cashier`, `inventory_manager`).
-6. **Customer Price Privacy**: Customer endpoints use `Product.toCustomerDTO` and `Order.toCustomerDTO`, stripping `purchaseCostPaise`, `weightedAvgCostPaise`, `costSnapshotPaise`, `pricingRuleId`, `primarySupplier`, and `PriceHistory`.
-7. **Inventory Race Condition & Non-Atomic Loop Fix**: Replaced non-atomic loop deductions with conditional `$expr` `$gte` atomic updates + compensating rollbacks.
-8. **Hardening & Phase 3 Verification**: Added `helmet` security headers, strict CORS allowlists (`CUSTOMER_APP_ORIGINS`, `ADMIN_APP_ORIGINS`), recursive NoSQL `$`/`.` payload sanitization, strict string credential type validation in login endpoints, rate limiting (`apiRateLimiter`, `authRateLimiter`), OTP brute-force lockout (`429` after 5 wrong attempts), Sharp magic-byte image inspection (blocking spoofed non-image executables on upload), GDPR-style customer data export (`GET /api/auth/export-data`) & account anonymization (`DELETE /api/auth/account`), and prompt-injection isolation (`isolateUntrustedDocumentText`).
-9. **Dependency Security Audit (`npm audit --omit=dev`)**: Replaced `xlsx` (unfixable High Prototype Pollution + ReDoS) with `exceljs`, and ran non-breaking `npm audit fix`. Verified `backend --omit=dev` has `0` critical and `0` high vulnerabilities (`4` moderate transitive issues in `qs`/`uuid`), and `admin-web` has `0` vulnerabilities. `frontend` retains `vite`/`react-router-dom` moderate/dev upgrade notices to avoid breaking major upgrades cleanly documented for scheduled maintenance.
-10. **Phase 5 & Phase 6 Production Fail-Safe, Privacy & Signing Guards**: Added `validateProductionConfig` + startup enforcement in `server.js`, `smsProviderAdapter.js` (blocking OTP leakage in `production`), `seeder.js --with-demo-accounts` block in `production`, production HTTP 500 stack masking, strict HTTPS-only Android `networkSecurityConfig` placeholder (`-PprodRelease=true`), non-DEV HTTPS mobile API default, cross-customer address IDOR `404` checks, gitignored `keystore.properties` / `*.keystore` / `*.jks` rules, and `backend/.env.production.example`.
 
-## Compliance Notes Requiring Business Verification Before Production Launch
-- GSTIN registration and HSN/SAC tax rate configuration per SKU (`taxRateBps`, `taxInclusive`) must be verified by a Chartered Accountant.
-- Real shop address, landmark, timings, and verified real inventory (`inventoryMode: 'verified_live'`) should be finalized via the Setup Wizard before live opening.
-- Live Razorpay KYC & webhook secret configuration must be completed prior to switching `PAYMENT_MODE=live`.
-- SMS/WhatsApp DLT template registration (for India TRAI compliance) is required before enabling live OTP SMS delivery.
+1. **Removed Hardcoded JWT Fallback Secret**: Production now fails closed when `JWT_SECRET` is absent; non-production uses an ephemeral secret.
+2. **Eliminated Auto-Admin Registration Escalation**: Public registration always creates customers; owner bootstrap is separately gated.
+3. **Removed Mock Password Reset Link Exposure**.
+4. **Fixed Payment Verification Bypass & Frontend Amount Tampering**: Amounts are server-computed in paise and payment signatures/webhooks are verified.
+5. **Separated Customer & Shopkeeper Interfaces**: The customer app has no admin routes; the shopkeeper portal is isolated with RBAC and TOTP support.
+6. **Customer Price Privacy**: Customer DTOs strip purchase costs, margins, supplier details, and price history.
+7. **Inventory Race Condition & Non-Atomic Loop Fix**: Inventory deductions use conditional atomic updates with rollback handling.
+8. **Hardening & Verification**: Helmet, strict CORS, NoSQL sanitization, rate limiting, OTP lockout, image magic-byte checks, data export/anonymization, and prompt-injection isolation are present.
+9. **Dependency Security Audit**: `xlsx` was replaced with `exceljs`; backend retains a moderate transitive `uuid` advisory through ExcelJS.
+10. **Production Fail-Safe & Signing Guards**: Production config validation, HTTP 500 masking, HTTPS mobile defaults, IDOR checks, and ignored signing keys are present.
+
+## Current Verification
+
+- Customer frontend production audit: 0 vulnerabilities after upgrading React Router to patched 7.18.7.
+- Admin production audit: 0 vulnerabilities.
+- Backend production audit: 2 moderate `exceljs` → `uuid` advisories; npm only offers a breaking ExcelJS downgrade, so invoice/Excel compatibility testing is required before changing it.
+- Live API reports `paymentMode=test`; no real payment was initiated.
+
+## Compliance Notes Requiring Business Verification
+
+- Verify GSTIN/HSN and tax rates with a Chartered Accountant.
+- Finalize the real shop address, timings, and verified live inventory before opening.
+- Complete Razorpay KYC and webhook secret configuration before `PAYMENT_MODE=live`.
+- Complete TRAI DLT registration before enabling live OTP SMS.
+
