@@ -6,7 +6,7 @@ import {
   calculateLineTax,
   isValidFulfillmentTransition,
   validateAllowedProduct
-} from '@khushi/shared';
+} from '../../packages/shared/src/index.js';
 
 test('mobile-shopkeeper: allows only the 4 permitted kirana categories', () => {
   assert.equal(ALLOWED_CATEGORIES.length, 4);

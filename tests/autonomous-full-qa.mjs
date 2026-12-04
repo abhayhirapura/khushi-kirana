@@ -4,9 +4,10 @@ import { spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import mongoose from '../backend/node_modules/mongoose/index.js';
 
-const ROOT = '/Users/arjunsinghrajawat/Desktop/khushi';
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const BACKEND_PORT = 5003;
 const FRONTEND_PORT = 5177;
 const ADMIN_PORT = 5178;
