@@ -47,8 +47,8 @@ const Checkout = () => {
   const [familyPickupName, setFamilyPickupName] = useState('');
   const [familyPickupPhone, setFamilyPickupPhone] = useState('');
 
-  const [guestName, setGuestName] = useState('');
-  const [guestPhone, setGuestPhone] = useState('');
+  const [guestName] = useState('');
+  const [guestPhone] = useState('');
 
   // Address for optional delivery
   const [selectedAddressId, setSelectedAddressId] = useState('');

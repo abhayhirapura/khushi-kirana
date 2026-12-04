@@ -5,7 +5,7 @@ import { useStore } from '../context/StoreContext.jsx';
 import { Heart, Star, Plus, Minus, Scale, Package } from 'lucide-react';
 
 const ProductCard = ({ product }) => {
-  const { cartItems, addToCart, updateCartItem, removeFromCart, toggleWishlist, isInWishlist } = useCart();
+  const { cartItems, addToCart, updateCartItem, toggleWishlist, isInWishlist } = useCart();
   const { strings, lowBandwidth, lang, compareIds, toggleCompare } = useStore();
 
   const variants = product.variants?.length ? product.variants : [];
