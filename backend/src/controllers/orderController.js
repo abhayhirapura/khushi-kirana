@@ -29,6 +29,8 @@ import { getEmailProviderStatus } from '../services/emailProviderAdapter.js';
 import { getGoogleAuthStatus } from '../services/googleAuthService.js';
 import { getCaptchaStatus, verifyAbuseProtection } from '../services/captchaService.js';
 
+const CUSTOMER_APK_URL = 'https://github.com/abhayhirapura/khushi-kirana/releases/download/v2.0.0/khushi-kirana-customer.apk';
+
 export const getPublicStoreConfig = async (_req, res) => {
   const settings = await StoreSettings.getSingleton();
   const __dir = path.dirname(fileURLToPath(import.meta.url));
@@ -92,7 +94,7 @@ export const getPublicStoreConfig = async (_req, res) => {
       serviceablePincodes: settings.deliveryConfig?.serviceablePincodes || [],
       slots: settings.deliveryConfig?.slots || []
     },
-    apkDownloadUrl: config.apkDownloadUrl || settings.apkDownloadUrl || (customerApkExists ? '/downloads/khushi-kirana-customer.apk' : '')
+    apkDownloadUrl: config.apkDownloadUrl || settings.apkDownloadUrl || (customerApkExists ? '/downloads/khushi-kirana-customer.apk' : CUSTOMER_APK_URL)
   });
 };
 
