@@ -50,3 +50,58 @@
 .skeleton {
   @apply animate-pulse bg-slate-200 dark:bg-slate-800 rounded-2xl;
 }
+
+.catalog-skeleton {
+  @apply rounded-2xl border-2 border-emerald-100 bg-white p-4 shadow-sm dark:border-slate-800 dark:bg-slate-900;
+  min-height: 20rem;
+}
+
+.catalog-skeleton-image,
+.catalog-skeleton-line,
+.catalog-skeleton-pills span,
+.catalog-skeleton-footer span {
+  @apply animate-pulse rounded-xl bg-emerald-100/80 dark:bg-slate-800;
+}
+
+.catalog-skeleton-image {
+  height: 9rem;
+  margin-bottom: 1rem;
+}
+
+.catalog-skeleton-line {
+  height: 0.75rem;
+  width: 62%;
+  margin-bottom: 0.65rem;
+}
+
+.catalog-skeleton-line-wide {
+  width: 88%;
+}
+
+.catalog-skeleton-pills {
+  display: flex;
+  gap: 0.4rem;
+  margin-top: 1rem;
+}
+
+.catalog-skeleton-pills span {
+  width: 3.5rem;
+  height: 2rem;
+}
+
+.catalog-skeleton-footer {
+  display: flex;
+  justify-content: space-between;
+  gap: 0.75rem;
+  margin-top: 1.5rem;
+}
+
+.catalog-skeleton-footer span:first-child {
+  width: 4rem;
+  height: 1.25rem;
+}
+
+.catalog-skeleton-footer span:last-child {
+  width: 5rem;
+  height: 2.75rem;
+}
