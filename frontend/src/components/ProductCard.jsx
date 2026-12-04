@@ -17,6 +17,7 @@ const ProductCard = ({ product }) => {
   const mrpRupees = activeVariant ? activeVariant.mrp : product.mrp;
   const discountPct = activeVariant ? activeVariant.discountPercent : product.discountPercent;
   const inStock = activeVariant ? activeVariant.inStock : product.inStock;
+  const availableUnits = activeVariant?.availableUnits ?? null;
 
   const cartItem = cartItems.find(
     (item) => item.product?._id === product._id && (item.variantId || 'default') === String(variantId)
@@ -24,6 +25,7 @@ const ProductCard = ({ product }) => {
   const quantityInCart = cartItem ? cartItem.quantity : 0;
   const isFav = isInWishlist(product._id);
   const isCompared = compareIds.includes(product._id);
+  const canIncrease = availableUnits === null || quantityInCart < availableUnits;
 
   // Unit price hint (e.g. ₹88/kg)
   const unitHint = activeVariant && (product.baseUnit === 'g' || product.baseUnit === 'ml')
@@ -152,8 +154,9 @@ const ProductCard = ({ product }) => {
               <button
                 type="button"
                 aria-label="Increase quantity"
+                disabled={!canIncrease}
                 onClick={() => updateCartItem(product._id, quantityInCart + 1, variantId)}
-                className="px-3 h-[44px] hover:bg-emerald-700 font-bold"
+                className="px-3 h-[44px] hover:bg-emerald-700 font-bold disabled:cursor-not-allowed disabled:opacity-50"
               >
                 <Plus className="w-4 h-4" />
               </button>
